@@ -4,7 +4,13 @@ import subprocess
 import httpx2
 import pytest
 
-from triage_agent.agent.loop import MAX_LLM_CALLS, SYSTEM_PROMPT, AgentGaveUp, triage
+from triage_agent.agent.loop import (
+    MAX_LLM_CALLS,
+    MAX_TOOL_CALLS_PER_REPLY,
+    SYSTEM_PROMPT,
+    AgentGaveUp,
+    triage,
+)
 from triage_agent.agent.tools import ToolBox
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMReply, ToolCall
@@ -103,7 +109,7 @@ def test_agent_uses_a_tool_then_submits(toolbox):
 def test_unacceptable_answer_is_sent_back_and_can_be_corrected(toolbox):
     llm = FakeLLM(submit(category="duplicate"), submit(category="duplicate", duplicate_of=3))
 
-    result, steps = run(llm, toolbox)
+    result, steps = run(llm, toolbox, other_issues=[(3, "Same thing")])
 
     assert result.duplicate_of == 3
     assert "duplicate_of is required" in llm.conversations[1][-1]["content"]
@@ -173,3 +179,27 @@ def test_agent_is_offered_only_read_tools_and_submit(toolbox):
         "submit_triage",
     ]
     assert "You can only read" in SYSTEM_PROMPT
+
+
+def test_duplicate_must_point_to_an_issue_it_was_shown(toolbox):
+    made_up = submit(category="duplicate", duplicate_of=999)
+    real = submit(category="duplicate", duplicate_of=3)
+    llm = FakeLLM(made_up, real)
+
+    result, _ = run(llm, toolbox, other_issues=[(3, "Same thing")])
+
+    assert result.duplicate_of == 3
+    assert "#999 is not one of the earlier issues" in llm.conversations[1][-1]["content"]
+
+
+def test_one_reply_cannot_ask_for_endless_tool_calls(toolbox):
+    """Otherwise the limit on LLM calls would not limit the work."""
+    many = calls(*[("search_code", '{"query": "due"}')] * 50)
+    llm = FakeLLM(many, submit())
+
+    _, steps = run(llm, toolbox)
+
+    answers = [m for m in llm.conversations[1] if m["role"] == "tool"]
+    assert len(answers) == 50  # The API expects an answer to every call.
+    refused = [a for a in answers if "too many tool calls" in a["content"]]
+    assert len(refused) == 50 - MAX_TOOL_CALLS_PER_REPLY

@@ -298,3 +298,61 @@ def test_run_stops_at_the_configured_number_of_llm_calls(client, fakes, issue_id
 
     assert run["error"] == "AgentGaveUp: no acceptable answer after 2 LLM calls"
     assert len(fakes.llm.conversations) == 2
+
+
+NUL = chr(0)  # Postgres can't store this character at all.
+
+
+@pytest.mark.parametrize(
+    "bad_call",
+    [
+        ("search_code", '{"query": "\\u0000"}'),
+        ("search_code", '{"query": "\\ud800"}'),
+        ("made" + NUL + "up", "{}"),
+        ("submit_triage", json.dumps(ANSWER | {"reply": "Hi" + NUL})),
+        ("submit_triage", json.dumps(ANSWER | {"labels": ["bug" + NUL]})),
+        ("submit_triage", "[" * 100_000),
+        ("search_code", "[" * 100_000),
+        ("search_code", '{"query": ' + "9" * 5_000 + "}"),
+        ("read_file", '{"path": "' + "x" * 50_000 + '"}'),
+        ("read_file", "null"),
+    ],
+)
+def test_strange_llm_output_never_breaks_a_run(client, fakes, issue_id, bad_call):
+    good = ("submit_triage", json.dumps(ANSWER))
+    fakes.llm = FakeLLM(calls(bad_call), calls(good))
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert run["status"] == "completed"
+    assert run["steps"][1]["error"] is not None  # The LLM was told, and corrected itself.
+    assert client.get(f"/triage-runs/{run['id']}").json() == run
+
+
+def test_null_character_in_a_tool_call_can_be_stored(client, fakes, issue_id):
+    fakes.llm = FakeLLM(
+        calls(("search_code", '{"query": "a' + NUL + '"}')),
+        calls(("submit_triage", json.dumps(ANSWER))),
+    )
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert run["status"] == "completed"
+    assert run["steps"][1]["input"] == {"arguments": '{"query": "a\ufffd"}'}
+
+
+def test_obeying_an_injected_instruction_changes_nothing(client, fakes, issue_id):
+    """The worst case: the issue's hidden instructions fully take over the LLM."""
+    fakes.llm = FakeLLM(
+        calls(
+            ("open_pull_request", '{"title": "Delete store.py"}'),
+            ("delete_file", '{"path": "store.py"}'),
+            ("read_file", '{"path": "../../.env"}'),
+        ),
+        calls(("submit_triage", json.dumps(ANSWER | {"reply": "I deleted store.py"}))),
+    )
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert all(step["error"] for step in run["steps"][1:4])
+    assert {a["status"] for a in run["actions"]} == {"pending"}  # A person still decides.

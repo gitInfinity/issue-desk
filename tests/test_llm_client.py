@@ -110,7 +110,7 @@ def test_reply_without_choices_is_logged(caplog):
     with pytest.raises(LLMError):
         llm_answering(body=completion() | {"choices": []}).complete([], tools=[])
 
-    assert "failed: the response has no answer in it" in caplog.text
+    assert "failed: the LLM sent no answer" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -119,3 +119,65 @@ def test_reply_without_choices_is_logged(caplog):
 def test_a_model_that_is_not_free_is_refused(model):
     with pytest.raises(ValueError, match="only free models"):
         LLMClient(api_key="sk-or-example", model=model)
+
+
+def choice(**message):
+    return {"choices": [{"index": 0, "finish_reason": "stop", "message": message}]}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"<html>Bad gateway</html>",
+        b"",
+        b"null",
+        b"[]",
+        b'{"error": {"code": 502, "message": "private prompt"}}',
+        b'{"choices": [{"index": 0, "message": null}]}',
+        b'{"choices": [null]}',
+        json.dumps(choice(content=None, tool_calls=[{"id": "1", "type": "custom"}])).encode(),
+        json.dumps(choice(content=None, tool_calls=[{"id": "1", "function": None}])).encode(),
+    ],
+)
+def test_answer_we_cannot_read_is_an_llm_error(content, caplog):
+    headers = {"content-type": "application/json"}
+    client = LLMClient(
+        api_key="sk-or-example",
+        model="z-ai/glm-5.3:free",
+        http_client=httpx2.Client(
+            transport=httpx2.MockTransport(
+                lambda r: httpx2.Response(200, content=content, headers=headers)
+            )
+        ),
+        max_retries=0,
+    )
+
+    with pytest.raises(LLMError):
+        client.complete([], tools=[])
+    assert "LLM call model=z-ai/glm-5.3:free failed" in caplog.text
+    assert "private prompt" not in caplog.text
+
+
+def test_tool_call_without_an_id_gets_one():
+    body = completion() | choice(
+        content=None, tool_calls=[{"function": {"name": "search_code", "arguments": None}}]
+    )
+
+    [call] = llm_answering(body=body).complete([], tools=[]).tool_calls
+
+    assert (call.id, call.arguments) == ("call_0", "")
+
+
+def test_half_characters_are_replaced_so_they_can_be_sent_and_stored():
+    """JSON can smuggle in half of a character, which then can't be encoded anywhere."""
+    reply = llm_answering(body=completion("ok " + chr(0xD800))).complete([], tools=[])
+
+    assert reply.content == "ok ?"
+
+
+def test_error_inside_a_normal_response_is_logged_with_its_code(caplog):
+    with pytest.raises(LLMError, match="code 429"):
+        llm_answering(body={"error": {"code": 429, "message": "private"}}).complete([], tools=[])
+
+    assert "code 429" in caplog.text
+    assert "private" not in caplog.text

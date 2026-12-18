@@ -129,14 +129,14 @@ class ToolBox:
             return ToolResult("", f"unknown tool; use one of: {', '.join(self._tools)}")
         try:
             parsed = tool.arguments.model_validate(json.loads(arguments or "{}"))
-        except json.JSONDecodeError:
-            return ToolResult("", "arguments are not valid JSON")
         except ValidationError as error:
             problems = "; ".join(
                 f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}"
                 for e in error.errors(include_input=False)
             )
             return ToolResult("", f"invalid arguments: {problems}")
+        except (ValueError, RecursionError):  # Not JSON, or absurdly large or deeply nested.
+            return ToolResult("", "arguments are not valid JSON")
         try:
             output = json.dumps(to_jsonable_python(tool.run(parsed)), ensure_ascii=False)
         except (ValueError, GitHubError, GitError) as error:

@@ -50,6 +50,7 @@
 - [x] An approved action is refused if the issue was edited after the run read it
 - [x] Only `:free` models are accepted; `MAX_LLM_CALLS` is configurable
 - [x] `POST /repositories` adds a repository, always read-only
+- [x] Malformed or hostile LLM output can't break a run: bad JSON, characters Postgres can't store, invented tools or issue numbers, endless tool calls
 
 ## Next
 

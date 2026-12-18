@@ -22,6 +22,15 @@ class TriageResult(BaseModel):
     )
 
     @model_validator(mode="after")
+    def has_no_null_characters(self) -> Self:
+        """Postgres can't store them, and they mean nothing in text."""
+        if any(
+            "\0" in text for text in (self.reasoning, self.reply, self.fix_plan or "", *self.labels)
+        ):
+            raise ValueError("null characters are not allowed")
+        return self
+
+    @model_validator(mode="after")
     def duplicate_needs_a_number(self) -> Self:
         if (self.category == "duplicate") != (self.duplicate_of is not None):
             raise ValueError("duplicate_of is required for a duplicate, and only for a duplicate")

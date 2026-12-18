@@ -18,6 +18,7 @@ from triage_agent.clients.llm import LLMClient, LLMReply
 logger = logging.getLogger(__name__)
 
 MAX_LLM_CALLS = 8  # The default, from the spec. Caps cost, time and runaway loops.
+MAX_TOOL_CALLS_PER_REPLY = 10  # Without this, one LLM call could start endless work.
 
 SYSTEM_PROMPT = """You triage GitHub issues for the repository {repository}.
 
@@ -78,6 +79,7 @@ def triage(
         {"role": "system", "content": SYSTEM_PROMPT.format(repository=repository)},
         {"role": "user", "content": issue_message(title, body, other_issues)},
     ]
+    shown = {number for number, _ in other_issues}
     tools = toolbox.definitions() + [SUBMIT_TOOL]
     for call_number in range(1, max_llm_calls + 1):
         started = time.perf_counter()
@@ -95,13 +97,18 @@ def triage(
         if not reply.tool_calls:
             messages.append({"role": "user", "content": "Use a tool, or call submit_triage."})
             continue
-        for tool_call in reply.tool_calls:
+        for number, tool_call in enumerate(reply.tool_calls, start=1):
             started = time.perf_counter()
-            if tool_call.name == "submit_triage":
+            if number > MAX_TOOL_CALLS_PER_REPLY:
+                output = ""
+                problem = f"too many tool calls; at most {MAX_TOOL_CALLS_PER_REPLY} at a time"
+            elif tool_call.name == "submit_triage":
                 try:
-                    result = TriageResult.model_validate_json(tool_call.arguments)
-                except ValidationError as error:
-                    output, problem = "", f"your answer was not accepted: {short(error)}"
+                    result = read_answer(tool_call.arguments, shown)
+                except ValueError as error:
+                    reason = short(error) if isinstance(error, ValidationError) else str(error)
+                    output, problem = "", f"your answer was not accepted: {reason}"
+                    logger.warning("answer not accepted: %r", reason)
                 else:
                     record(
                         kind="tool_call",
@@ -132,6 +139,14 @@ def triage(
             )
     logger.warning("agent gave up after %s LLM calls", max_llm_calls)
     raise AgentGaveUp(f"no acceptable answer after {max_llm_calls} LLM calls")
+
+
+def read_answer(arguments: str, shown: set[int]) -> TriageResult:
+    """Check the LLM's answer. Raises ValueError with a reason the LLM can act on."""
+    result = TriageResult.model_validate_json(arguments)
+    if result.duplicate_of is not None and result.duplicate_of not in shown:
+        raise ValueError(f"#{result.duplicate_of} is not one of the earlier issues you were given")
+    return result
 
 
 def assistant_message(reply: LLMReply) -> dict:
