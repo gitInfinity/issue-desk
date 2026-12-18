@@ -40,6 +40,19 @@ class GitHubWriter:
     def add_labels(self, issue_number: int, labels: list[str]) -> str:
         """Add labels, keeping the existing ones. Returns a link to the issue."""
         self._post(f"/repos/{self.repository}/issues/{issue_number}/labels", {"labels": labels})
+        return self._issue_url(issue_number)
+
+    def post_reply(self, issue_number: int, body: str) -> str:
+        """Post a comment. GitHub notifies people, so it can't be quietly undone. Returns a link."""
+        path = f"/repos/{self.repository}/issues/{issue_number}/comments"
+        response = self._post(path, {"body": body})
+        try:
+            return response.json()["html_url"]
+        except (ValueError, KeyError, TypeError):
+            # It was posted, only the link is missing. An error here would look like a failure.
+            return self._issue_url(issue_number)
+
+    def _issue_url(self, issue_number: int) -> str:
         return f"https://github.com/{self.repository}/issues/{issue_number}"
 
     def _post(self, path: str, body: dict) -> httpx2.Response:

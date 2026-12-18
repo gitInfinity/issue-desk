@@ -66,3 +66,20 @@ def test_write_is_logged_without_token_or_labels(caplog):
 def test_bad_repository_name_is_refused(repository):
     with pytest.raises(ValueError, match="repository"):
         GitHubWriter("t", repository)
+
+
+@pytest.mark.parametrize("body", [b"not json", b"{}", b"[]"])
+def test_posted_reply_without_a_usable_link_still_counts_as_posted(body):
+    # 201 means it was posted. Calling it a failure would invite someone to post it again.
+    url = writer_answering(httpx2.Response(201, content=body), []).post_reply(4, "Thanks!")
+
+    assert url == "https://github.com/acme/taskpad/issues/4"
+
+
+def test_reply_text_is_not_logged(caplog):
+    caplog.set_level("INFO")
+
+    writer_answering(httpx2.Response(201, json={}), []).post_reply(4, "private reply")
+
+    assert "GitHub POST /repos/acme/taskpad/issues/4/comments status=201" in caplog.text
+    assert "private reply" not in caplog.text

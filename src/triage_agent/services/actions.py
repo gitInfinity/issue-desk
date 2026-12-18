@@ -102,7 +102,7 @@ def execute_action(
     action = session.get(ProposedAction, action_id)
     if action is None:
         raise ActionNotFound(f"proposed action {action_id} not found")
-    if action.action_type != "add_labels":
+    if action.action_type not in ("add_labels", "post_reply"):
         raise ActionNotSupported(f"carrying out {action.action_type} is not built yet")
     run = session.get_one(TriageRun, action.run_id)
     issue = session.get_one(Issue, run.issue_id)
@@ -111,14 +111,17 @@ def execute_action(
     # Two independent locks: the repository's own switch, and the one sandbox in our settings.
     if not repository.actions_allowed or full_name.lower() != writer.repository.lower():
         raise ActionNotAllowed(f"changes to {full_name} are not allowed")
-    issue_number, labels = issue.number, action.payload["labels"]
+    issue_number, action_type, payload = issue.number, action.action_type, action.payload
 
     # Saved before calling GitHub, so a second request can't send it again, and a crash leaves
     # a trace. It also means no transaction is open while we wait.
     move_action(session, action, "executing", actor=actor)
     session.commit()
     try:
-        url = writer.add_labels(issue_number, labels)
+        if action_type == "add_labels":
+            url = writer.add_labels(issue_number, payload["labels"])
+        else:
+            url = writer.post_reply(issue_number, payload["body"])
     except Exception as error:
         move_action(session, action, "failed", actor="system", error=str(error)[:1_000])
         session.commit()

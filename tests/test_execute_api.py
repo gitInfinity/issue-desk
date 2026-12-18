@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 
 import httpx2
@@ -125,8 +126,34 @@ def test_other_repositories_are_never_changed(client, db, github, add_action, ch
     assert status(db) == "approved"
 
 
-def test_unsupported_action_stays_approved(client, db, github, add_action):
+def test_approved_reply_is_posted_exactly_as_approved(client, db, github, add_action):
+    comment_url = "https://github.com/acme/taskpad/issues/4#issuecomment-1"
+    github.answer = httpx2.Response(201, json={"html_url": comment_url})
+    reply = "Thanks!\n\nThis is a bug in `filters.py`."
+    action_id = add_action(action_type="post_reply", payload={"body": reply})
+
+    response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert (response.json()["status"], response.json()["result_url"]) == ("succeeded", comment_url)
+    [request] = github.requests
+    assert request.url.path == "/repos/acme/taskpad/issues/4/comments"
+    assert json.loads(request.content) == {"body": reply}
+
+
+def test_reply_is_never_posted_twice(client, db, github, add_action):
+    github.answer = httpx2.ReadTimeout("slow")  # GitHub may have posted it.
     action_id = add_action(action_type="post_reply", payload={"body": "Thanks!"})
+
+    first = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+    second = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert "may have made the change" in first.json()["error"]
+    assert second.status_code == 409
+    assert len(github.requests) == 1
+
+
+def test_unsupported_action_stays_approved(client, db, github, add_action):
+    action_id = add_action(action_type="open_fix_plan_pr", payload={"body": "Plan"})
 
     response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
 
