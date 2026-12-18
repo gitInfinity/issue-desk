@@ -1,0 +1,227 @@
+import json
+import subprocess
+from datetime import UTC, datetime
+
+import httpx2
+import pytest
+from sqlalchemy import insert
+
+from triage_agent.api.dependencies import get_checkout_updater, get_github, get_llm
+from triage_agent.clients.git import Checkout, GitError
+from triage_agent.clients.github import GitHubClient
+from triage_agent.clients.llm import LLMError, LLMReply, ToolCall
+from triage_agent.main import app
+from triage_agent.models import Issue, Repository
+
+pytestmark = pytest.mark.integration
+
+ANSWER = {
+    "category": "bug",
+    "confidence": 0.8,
+    "reasoning": "filters.py uses < instead of <=.",
+    "labels": ["bug"],
+    "reply": "Thanks! This is a bug.",
+    "fix_plan": "Change < to <= in filters.py.",
+}
+
+
+def calls(*pairs):
+    tool_calls = [
+        ToolCall(id=f"c{n}", name=name, arguments=args) for n, (name, args) in enumerate(pairs)
+    ]
+    return LLMReply(
+        content=None,
+        tool_calls=tool_calls,
+        model="fake-model",
+        prompt_tokens=10,
+        completion_tokens=5,
+    )
+
+
+class FakeLLM:
+    model = "fake-model"
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.conversations = []
+
+    def complete(self, messages, tools):
+        self.conversations.append(json.loads(json.dumps(messages)))
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+@pytest.fixture
+def fakes(monkeypatch, tmp_path):
+    """Fake LLM, GitHub and checkout. Set fakes.llm, or fakes.checkout_error, in a test."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "filters.py").write_text("def due_by(tasks, day):\n    return day < 3\n")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+
+    class Fakes:
+        llm = FakeLLM(calls(("submit_triage", json.dumps(ANSWER))))
+        checkout_error = None
+
+        def update_checkout(self, owner, name):
+            if self.checkout_error:
+                raise self.checkout_error
+            return Checkout(path=repo, commit_sha="c0ffee" * 6 + "abcd")
+
+    f = Fakes()
+    github = GitHubClient(
+        token=None,
+        transport=httpx2.MockTransport(lambda r: httpx2.Response(500)),
+        sleep=lambda s: None,
+    )
+    monkeypatch.setitem(app.dependency_overrides, get_llm, lambda: f.llm)
+    monkeypatch.setitem(app.dependency_overrides, get_github, lambda: github)
+    monkeypatch.setitem(app.dependency_overrides, get_checkout_updater, lambda: f.update_checkout)
+    return f
+
+
+@pytest.fixture
+def issue_id(db):
+    repository_id = db.execute(
+        insert(Repository).values(owner="acme", name="taskpad").returning(Repository.id)
+    ).scalar_one()
+
+    def add(number, title):
+        return db.execute(
+            insert(Issue)
+            .values(
+                repository_id=repository_id,
+                number=number,
+                title=title,
+                body="Tasks due today are missing.",
+                state="open",
+                github_updated_at=datetime(2026, 12, 1, tzinfo=UTC),
+            )
+            .returning(Issue.id)
+        ).scalar_one()
+
+    add(1, "Due-by filter misses today's tasks")
+    return add(4, "Tasks due today don't show up")
+
+
+def test_successful_run_is_completed_with_every_step(client, fakes, issue_id):
+    fakes.llm = FakeLLM(
+        calls(("search_code", '{"query": "due_by"}')), calls(("submit_triage", json.dumps(ANSWER)))
+    )
+
+    response = client.post(f"/issues/{issue_id}/triage-runs")
+
+    assert response.status_code == 201
+    run = response.json()
+    assert (run["status"], run["category"], run["model"]) == ("completed", "bug", "fake-model")
+    assert run["commit_sha"].startswith("c0ffee")
+    assert [(s["sequence"], s["kind"], s["name"]) for s in run["steps"]] == [
+        (1, "llm_call", "fake-model"),
+        (2, "tool_call", "search_code"),
+        (3, "llm_call", "fake-model"),
+        (4, "tool_call", "submit_triage"),
+    ]
+    assert client.get(f"/triage-runs/{run['id']}").json() == run
+
+
+def test_earlier_issues_are_offered_as_duplicate_candidates(client, fakes, issue_id):
+    client.post(f"/issues/{issue_id}/triage-runs")
+
+    first_prompt = fakes.llm.conversations[0][1]["content"]
+    assert '{"number": 1, "title": "Due-by filter misses today\'s tasks"}' in first_prompt
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_error"),
+    [
+        ("llm", "LLMError: free limit reached"),
+        ("gave up", "AgentGaveUp: no acceptable answer after 8 LLM calls"),
+        ("checkout", "GitError: clone failed: not found"),
+    ],
+)
+def test_failed_run_is_kept_with_its_reason(client, fakes, issue_id, failure, expected_error):
+    if failure == "llm":
+        fakes.llm = FakeLLM(LLMError("free limit reached"))
+    elif failure == "gave up":
+        fakes.llm = FakeLLM(*[calls(("search_code", '{"query": "x"}'))] * 8)
+    else:
+        fakes.checkout_error = GitError("clone failed: not found")
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert run["status"] == "failed"
+    assert run["error"] == expected_error
+    assert run["finished_at"] is not None
+
+
+def test_unknown_issue_gives_404(client, fakes):
+    assert client.post("/issues/999999/triage-runs").json() == {"detail": "Issue not found."}
+
+
+def test_unknown_run_gives_404(client):
+    assert client.get("/triage-runs/999999").status_code == 404
+
+
+def test_without_an_llm_key_triage_gives_503(client, issue_id, monkeypatch):
+    monkeypatch.setattr(app.state, "llm", None)
+
+    response = client.post(f"/issues/{issue_id}/triage-runs")
+
+    assert response.status_code == 503
+    assert "OPENROUTER_API_KEY" in response.json()["detail"]
+
+
+def test_a_bug_still_closes_the_run_and_then_surfaces(client, fakes, issue_id, db):
+    from sqlalchemy import select
+
+    from triage_agent.models import TriageRun
+
+    fakes.llm = FakeLLM(RuntimeError("bug in our code"))
+
+    with pytest.raises(RuntimeError, match="bug in our code"):
+        client.post(f"/issues/{issue_id}/triage-runs")
+
+    status, error = db.execute(select(TriageRun.status, TriageRun.error)).one()
+    assert (status, error) == ("failed", "RuntimeError: bug in our code")
+
+
+def test_completed_run_drafts_pending_actions(client, fakes, issue_id):
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    actions = {a["action_type"]: a for a in run["actions"]}
+    assert set(actions) == {"add_labels", "post_reply", "open_fix_plan_pr"}
+    assert all(a["status"] == "pending" and a["decided_by"] is None for a in actions.values())
+    assert actions["add_labels"]["payload"] == {"labels": ["bug"]}
+    assert actions["post_reply"]["payload"] == {"body": "Thanks! This is a bug."}
+    assert actions["open_fix_plan_pr"]["payload"] == {
+        "title": "Fix plan for #4: Tasks due today don't show up",
+        "path": "docs/fix-plans/issue-4.md",
+        "body": "Change < to <= in filters.py.",
+    }
+    pending = client.get("/proposed-actions?status=pending").json()
+    assert [a["id"] for a in pending] == [a["id"] for a in run["actions"]]
+
+
+def test_question_gets_a_reply_but_no_fix_plan(client, fakes, issue_id):
+    answer = ANSWER | {"category": "question", "labels": [], "fix_plan": "should be ignored"}
+    fakes.llm = FakeLLM(calls(("submit_triage", json.dumps(answer))))
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert [a["action_type"] for a in run["actions"]] == ["post_reply"]
+
+
+def test_failed_run_drafts_nothing(client, fakes, issue_id):
+    fakes.llm = FakeLLM(LLMError("down"))
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert run["actions"] == []
+    assert client.get("/proposed-actions").json() == []
+
+
+def test_unknown_action_status_filter_is_rejected(client):
+    assert client.get("/proposed-actions?status=done").status_code == 422

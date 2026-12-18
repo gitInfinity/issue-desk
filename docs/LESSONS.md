@@ -1,0 +1,13 @@
+# Lessons
+
+- Use the simplest tool that does the job. Explain any new tool and ask before adding it.
+- Run Python with `uv run python`, never plain `python`.
+- Tidy generated migrations by formatting first, then linting. Read each one before applying it.
+- In log tests, check only our own log lines, not those from libraries.
+- Prove that a safety test works: break the protection on purpose and confirm the test fails.
+- When tests are meant to fail, say so in the write-up and explain why.
+- If tests replace a component with a stand-in, add at least one test that uses the real one.
+- In test helpers, take every field only as an override (`defaults | changes`), never also as a separate argument, so any field can be overridden.
+- When testing for stale data, keep a reference to the earlier object, or the test can't see the problem.
+- If a test may swap a fake's behaviour later, have the fake look it up on each call.
+- Check the error message, not just its type, so a test cannot pass for the wrong reason.

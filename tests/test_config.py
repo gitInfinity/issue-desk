@@ -1,0 +1,71 @@
+import pytest
+from pydantic import ValidationError
+
+from triage_agent.core.config import Settings
+
+
+def test_log_level_defaults_to_info(monkeypatch):
+    monkeypatch.delenv("LOG_LEVEL")
+
+    assert Settings(_env_file=None).log_level == "INFO"
+
+
+def test_environment_variable_wins_over_env_file(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("LOG_LEVEL=ERROR")
+
+    monkeypatch.delenv("LOG_LEVEL")
+    assert Settings(_env_file=env_file).log_level == "ERROR"
+
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    assert Settings(_env_file=env_file).log_level == "DEBUG"
+
+
+def test_invalid_value_is_rejected_without_being_printed(monkeypatch):
+    monkeypatch.setenv("LOG_LEVEL", "my-secret")
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=None)
+
+    assert "log_level" in str(error.value)
+    assert "my-secret" not in str(error.value)
+
+
+def test_misspelled_name_in_env_file_is_rejected(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("LOG_LEVLE=DEBUG")
+
+    with pytest.raises(ValidationError, match="(?i)log_levle"):
+        Settings(_env_file=env_file)
+
+
+def test_missing_database_url_is_rejected(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL")
+
+    with pytest.raises(ValidationError, match="database_url"):
+        Settings(_env_file=None)
+
+
+def test_database_password_is_hidden_when_settings_are_printed():
+    assert "local-only" not in repr(Settings(_env_file=None))
+
+
+def test_github_token_is_optional_and_hidden_when_printed(monkeypatch):
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    assert Settings(_env_file=None).github_token is None
+
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_example")
+    settings = Settings(_env_file=None)
+    assert settings.github_token.get_secret_value() == "ghp_example"
+    assert "ghp_example" not in repr(settings)
+
+
+def test_llm_key_is_optional_and_hidden_and_model_has_a_default(monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.openrouter_api_key is None
+    assert settings.llm_model.endswith(":free")
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-example")
+    assert "sk-or-example" not in repr(Settings(_env_file=None))

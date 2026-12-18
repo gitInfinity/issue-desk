@@ -1,0 +1,90 @@
+import json
+import subprocess
+
+import httpx2
+import pytest
+
+from triage_agent.agent.tools import MAX_OUTPUT_CHARS, ToolBox
+from triage_agent.clients.github import GitHubClient
+
+COMMITS = [
+    {
+        "sha": "a" * 40,
+        "commit": {"message": "Fix filter", "author": {"date": "2026-12-01T10:00:00Z"}},
+    }
+]
+
+
+@pytest.fixture
+def toolbox(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "filters.py").write_text("def due_by(tasks, day):\n    return day < 3\n")
+    (repo / "long.py").write_text(("due " + "x" * 300 + "\n") * 300)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    github = GitHubClient(
+        token=None,
+        transport=httpx2.MockTransport(lambda r: httpx2.Response(200, content=json.dumps(COMMITS))),
+        sleep=lambda s: None,
+    )
+    return ToolBox(github=github, owner="acme", name="taskpad", checkout=repo)
+
+
+def test_definitions_describe_every_tool_for_the_llm(toolbox):
+    definitions = toolbox.definitions()
+
+    names = [d["function"]["name"] for d in definitions]
+    assert names == ["search_code", "read_file", "list_recent_commits", "get_commit"]
+    search = definitions[0]["function"]
+    assert search["description"]
+    assert search["parameters"]["required"] == ["query"]
+    assert all(d["type"] == "function" for d in definitions)
+
+
+def test_search_code_tool_returns_json(toolbox):
+    result = toolbox.run("search_code", '{"query": "def due_by"}')
+
+    assert result.error is None
+    assert json.loads(result.output) == [
+        {"path": "filters.py", "line": 1, "text": "def due_by(tasks, day):"}
+    ]
+
+
+def test_github_tool_uses_the_repository_it_was_given(toolbox):
+    result = toolbox.run("list_recent_commits", '{"limit": 1}')
+
+    assert json.loads(result.output)[0]["message"] == "Fix filter"
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "expected"),
+    [
+        ("delete_repository", "{}", "unknown tool"),
+        ("search_code", "not json", "arguments are not valid JSON"),
+        ("search_code", "{}", "query"),
+        ("get_commit", '{"sha": "../x"}', "sha"),
+        ("read_file", '{"path": "../../secret"}', "outside the code"),
+    ],
+)
+def test_mistakes_come_back_as_errors_the_llm_can_read(toolbox, name, arguments, expected):
+    result = toolbox.run(name, arguments)
+
+    assert result.output == ""
+    assert expected in result.error
+
+
+def test_long_output_is_cut_and_marked(toolbox):
+    result = toolbox.run("read_file", '{"path": "long.py", "start": 1, "end": 200}')
+
+    assert result.output.endswith("...[cut: too long]")
+    assert len(result.output) == MAX_OUTPUT_CHARS + len(" ...[cut: too long]")
+
+
+def test_tool_calls_are_logged_without_arguments_or_output(toolbox, caplog):
+    caplog.set_level("INFO")
+
+    toolbox.run("search_code", '{"query": "very-private-text"}')
+
+    assert "tool search_code ok" in caplog.text
+    assert "very-private-text" not in caplog.text

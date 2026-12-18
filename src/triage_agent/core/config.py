@@ -1,0 +1,31 @@
+"""Everything that can differ between environments, read once at startup."""
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        hide_input_in_errors=True,  # A mistyped secret must not be printed in an error.
+    )
+
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+    # No default: the app must be told which database to use. SecretStr prints as ****.
+    database_url: SecretStr
+
+    # Optional. Without it GitHub allows 60 requests an hour; with it, 5,000. Use a read-only token.
+    github_token: SecretStr | None = None
+
+    # Where local copies of repositories are kept, for searching their code.
+    checkout_dir: Path = Path(".checkouts")
+
+    # Optional until you triage. An OpenRouter key; only free models are used.
+    openrouter_api_key: SecretStr | None = None
+    # Must support tool calling. Free models change often: check openrouter.ai/models.
+    llm_model: str = "z-ai/glm-5.3:free"

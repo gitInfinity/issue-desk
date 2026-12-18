@@ -1,0 +1,57 @@
+import os
+
+# Runs before any test imports the app, so your own .env can't change test results
+# and tests can never touch your development database.
+SERVER = "postgresql+psycopg://triage:local-only@127.0.0.1:5433"
+os.environ["LOG_LEVEL"] = "INFO"
+os.environ["DATABASE_URL"] = f"{SERVER}/triage_test"
+for name in ("GITHUB_TOKEN", "OPENROUTER_API_KEY", "LLM_MODEL"):
+    os.environ.pop(name, None)  # Tests never use real keys or a model you chose.
+
+import pytest  # noqa: E402
+from alembic import command  # noqa: E402
+from alembic.config import Config  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine, text  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+
+from triage_agent.api.dependencies import get_session  # noqa: E402
+from triage_agent.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def migrated_database():
+    """Build an empty test database by running the real migrations, once per test run."""
+    admin = create_engine(f"{SERVER}/postgres", isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text("DROP DATABASE IF EXISTS triage_test WITH (FORCE)"))
+        connection.execute(text("CREATE DATABASE triage_test"))
+    command.upgrade(Config(toml_file="pyproject.toml"), "head")
+
+
+@pytest.fixture
+def db(migrated_database):
+    """A connection whose changes are undone after each test."""
+    with app.state.engine.connect() as connection:
+        transaction = connection.begin()
+        yield connection
+        transaction.rollback()
+
+
+@pytest.fixture
+def client(db, monkeypatch):
+    """Calls the API. Endpoints share the test's connection, so they see its unsaved rows."""
+
+    def session_for_test():
+        with Session(db, join_transaction_mode="create_savepoint") as session:
+            yield session
+
+    monkeypatch.setitem(app.dependency_overrides, get_session, session_for_test)
+    return TestClient(app)
+
+
+@pytest.fixture
+def session(db):
+    """An ORM session on the test's connection, for testing services directly."""
+    with Session(db, join_transaction_mode="create_savepoint") as session:
+        yield session

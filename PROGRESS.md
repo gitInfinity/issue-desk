@@ -1,0 +1,56 @@
+# Progress
+
+## Done
+
+- **Milestone 0: spec and data model**, approved 2026-12-16. See `docs/SPEC.md` and `docs/DATA_MODEL.md`.
+- **Milestone 1: repo and config**, finished 2026-12-16. `GET /health`, readable logs with a request ID,
+  and settings read from environment variables or `.env`.
+- **Milestone 2: Postgres and migrations**, finished 2026-12-17. Postgres 18 in Docker (port 5433),
+  `GET /ready`, the `repositories` and `issues` tables with their migrations, and code organized into
+  `api`, `core`, `db`, `models` and `schemas`.
+
+## In progress
+
+**Milestone 3: models and schemas**
+- [x] `triage_runs` table, with a snapshot of the issue
+- [ ] Remaining tables (`run_steps`, `proposed_actions`, `audit_events`), each added when its feature needs it
+- [ ] Request and response schemas, added with the first endpoints
+
+**Milestone 4: read-only API** (started early, so each schema has an endpoint using it)
+- [x] `GET /repositories`, through the new `services` layer
+- [x] Clear error responses: `503` when the database is unavailable, `500` for bugs
+- [x] `GET /repositories/{id}/issues`, with input checks and `404`
+
+**Milestone 5: GitHub read tools** (done)
+- [x] Read-only GitHub client that fetches one issue: 10-second time limit, clear errors, one log line per call
+- [x] Save a fetched issue: inserts or updates, never duplicates, never goes backwards
+- [x] `POST /repositories/{id}/issues/{number}/fetch`, with an optional read-only `GITHUB_TOKEN`
+- [x] Retries: up to 3 attempts for timeouts, network errors and GitHub `5xx`; rate limits never retried
+- [x] Recent commits and one commit's changed files, with size limits and no author details
+- [x] Local copy of a repository (`.checkouts/`), cloned once and then kept up to date
+- [x] Search code (`git grep`) and read file excerpts, with limits and no way out of the checkout
+- [x] Agent tools: four read-only tools with checked arguments and size-limited results
+
+**Milestone 6: agent loop** (done, apart from trying it with a real LLM)
+- [x] LLM client: OpenRouter through the OpenAI SDK, 60-second limit, retries, one log line per call
+- [x] `run_steps` table: each LLM and tool call of a run, in order
+- [x] Run states enforced in code, safe when two workers race; the agent's answer is checked by `TriageResult`
+- [x] Agent loop: tools until `submit_triage`, at most 8 LLM calls, bad answers sent back for correction
+- [x] `POST /issues/{id}/triage-runs` and `GET /triage-runs/{id}`: runs the agent and shows every step
+- [x] Startup marks abandoned runs as failed; shutdown closes connections
+
+**Milestone 7: approval gate** (started)
+- [x] `proposed_actions` table; a completed run drafts pending actions in the same transaction; `GET /proposed-actions`
+
+## Next
+
+Approve and reject endpoints with an audit trail, carrying out approved actions on the sandbox repo,
+the audit view, tests around the LLM boundary (including a real free model), optional eval script.
+
+Logs are added in every increment, not as a separate step. See Logging in the spec.
+
+## Open questions
+
+- If the app crashes while an action is `executing`, how do we find out whether GitHub received it?
+- Which free model calls tools reliably enough? Default is `z-ai/glm-5.3:free` (supports tools as of
+  2026-12-19); not yet tried with a real key.
