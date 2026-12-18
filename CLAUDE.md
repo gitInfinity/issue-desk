@@ -1,4 +1,4 @@
-# Triage Agent
+# Issue Desk
 
 An agent that triages GitHub issues. It classifies each one as a bug, feature, question or duplicate,
 searches the code and recent diffs, then drafts labels, a reply and a fix plan. It only reads by default:

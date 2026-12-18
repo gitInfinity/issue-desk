@@ -46,7 +46,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("shut down cleanly")
 
 
-app = FastAPI(title="Triage Agent", lifespan=lifespan)
+app = FastAPI(title="Issue Desk", lifespan=lifespan)
 app.state.engine = create_db_engine(settings.database_url.get_secret_value())
 github_token = settings.github_token.get_secret_value() if settings.github_token else None
 app.state.github = GitHubClient(token=github_token)

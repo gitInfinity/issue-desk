@@ -1,4 +1,4 @@
-# Triage Agent
+# Issue Desk
 
 An agent that does the groundwork on new GitHub issues. It decides whether an issue is a bug, feature,
 question or duplicate, looks through the code and recent commits, and drafts labels, a reply and a fix
