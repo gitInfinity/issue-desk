@@ -6,7 +6,10 @@ import pytest
 from pydantic import SecretStr
 from sqlalchemy import insert, select, update
 
+from triage_agent.api.dependencies import get_github
+from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.github_writer import GitHubWriter
+from triage_agent.main import app
 from triage_agent.models import AuditEvent, Issue, ProposedAction, Repository, TriageRun
 from triage_agent.services.actions import fail_interrupted_actions
 
@@ -38,6 +41,27 @@ def github(app_state, db):
     app_state("writer", GitHubWriter("write-token-example", "acme/taskpad", transport))
     app_state("approval_key", SecretStr("test-key"))
     return fake
+
+
+@pytest.fixture(autouse=True)
+def issue_now(monkeypatch):
+    """What the issue looks like on GitHub when we are about to act. Change it in a test."""
+    issue = {
+        "number": 4,
+        "title": "t",
+        "body": None,
+        "state": "open",
+        "updated_at": "2026-12-01T00:00:00Z",
+    }
+    client = GitHubClient(
+        token=None,
+        transport=httpx2.MockTransport(
+            lambda r: httpx2.Response(issue.get("status", 200), content=json.dumps(issue))
+        ),
+        sleep=lambda seconds: None,
+    )
+    monkeypatch.setitem(app.dependency_overrides, get_github, lambda: client)
+    return issue
 
 
 @pytest.fixture
@@ -257,3 +281,40 @@ def test_refusals_say_why_in_the_logs(client, github, add_action, read_logs):
     client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
 
     assert any("refused: ActionNotAllowed: changes to" in line for line in read_logs())
+
+
+@pytest.mark.parametrize("change", [{"title": "Something else"}, {"body": "Edited since"}])
+def test_nothing_is_done_if_the_issue_was_edited(client, db, github, add_action, issue_now, change):
+    """The draft was written, and approved, for text that is no longer there."""
+    issue_now.update(change)
+    action_id = add_action()
+
+    response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert response.status_code == 409
+    assert "was edited after" in response.json()["detail"]
+    assert github.requests == []
+    assert status(db) == "approved"
+
+
+@pytest.mark.parametrize(("answer", "expected"), [(500, 502), (404, 404)])
+def test_nothing_is_done_if_the_issue_cannot_be_checked(
+    client, db, github, add_action, issue_now, answer, expected
+):
+    issue_now["status"] = answer
+    action_id = add_action()
+
+    response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert response.status_code == expected
+    assert github.requests == []
+    assert status(db) == "approved"
+
+
+def test_an_empty_body_is_the_same_as_no_body(client, github, add_action, issue_now):
+    issue_now["body"] = ""
+    action_id = add_action()
+
+    response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert response.json()["status"] == "succeeded"

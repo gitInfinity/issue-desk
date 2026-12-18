@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from triage_agent.agent.result import TriageResult
-from triage_agent.clients.github import GitHubError
+from triage_agent.clients.github import GitHubClient, GitHubError
 from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.core.logging_config import error_chain, log_work
 from triage_agent.models import AuditEvent, Issue, ProposedAction, Repository, TriageRun
@@ -71,6 +71,10 @@ class ActionNotFound(Exception):
     pass
 
 
+class IssueChanged(Exception):
+    """The draft answers a version of the issue that no longer exists."""
+
+
 class ActionNotAllowed(Exception):
     """The repository isn't one we may change."""
 
@@ -96,15 +100,15 @@ def decide_action(
 
 
 def execute_action(
-    session: Session, action_id: int, writer: GitHubWriter, actor: str
+    session: Session, action_id: int, github: GitHubClient, writer: GitHubWriter, actor: str
 ) -> ProposedAction:
     """Carry out one approved action on GitHub. Returns it as succeeded or failed."""
     with log_work(f"action={action_id}"):
-        return _execute_action(session, action_id, writer, actor)
+        return _execute_action(session, action_id, github, writer, actor)
 
 
 def _execute_action(
-    session: Session, action_id: int, writer: GitHubWriter, actor: str
+    session: Session, action_id: int, github: GitHubClient, writer: GitHubWriter, actor: str
 ) -> ProposedAction:
     action = session.get(ProposedAction, action_id)
     if action is None:
@@ -112,11 +116,20 @@ def _execute_action(
     run = session.get_one(TriageRun, action.run_id)
     issue = session.get_one(Issue, run.issue_id)
     repository = session.get_one(Repository, issue.repository_id)
-    full_name = f"{repository.owner}/{repository.name}"
+    repository_owner, repository_name = repository.owner, repository.name
+    full_name = f"{repository_owner}/{repository_name}"
     # Two independent locks: the repository's own switch, and the one sandbox in our settings.
     if not repository.actions_allowed or full_name.lower() != writer.repository.lower():
         raise ActionNotAllowed(f"changes to {full_name} are not allowed")
     issue_number, action_type, payload = issue.number, action.action_type, action.payload
+    seen = (run.issue_title, run.issue_body or "")
+
+    session.rollback()  # Nothing to save yet, and no transaction stays open while we wait.
+    latest = github.get_issue(repository_owner, repository_name, issue_number)
+    if (latest.title, latest.body or "") != seen:
+        raise IssueChanged(
+            f"issue #{issue_number} was edited after the run read it; triage it again"
+        )
 
     # Saved before calling GitHub, so a second request can't send it again, and a crash leaves
     # a trace. It also means no transaction is open while we wait.

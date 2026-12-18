@@ -47,6 +47,7 @@
 - [x] Open a pull request that adds an approved fix plan as one Markdown file (not yet tried on real GitHub)
 - [x] `GET /triage-runs/{id}/history`: the audit trail of one run, in time order, with who did what
 - [x] Run or action ID on every log line; every failure logged with its cause before it is saved
+- [x] An approved action is refused if the issue was edited after the run read it
 
 ## Next
 

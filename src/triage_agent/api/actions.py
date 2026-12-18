@@ -3,7 +3,8 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 
-from triage_agent.api.dependencies import get_session, get_writer, require_approver
+from triage_agent.api.dependencies import get_github, get_session, get_writer, require_approver
+from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.schemas.action import DecisionRequest
 from triage_agent.schemas.error import ErrorResponse
@@ -57,20 +58,22 @@ def reject(
 
 @router.post(
     "/proposed-actions/{action_id}/execute",
-    responses=DECISION_ERRORS | {403: {"model": ErrorResponse}},
+    responses=DECISION_ERRORS | {403: {"model": ErrorResponse}, 502: {"model": ErrorResponse}},
 )
 def execute(
     session: Annotated[Session, Depends(get_session)],
     approver: Annotated[str, Depends(require_approver)],
+    github: Annotated[GitHubClient, Depends(get_github)],
     writer: Annotated[GitHubWriter, Depends(get_writer)],
     action_id: Annotated[int, Path(gt=0)],
 ) -> ProposedActionResponse:
     """Carry out an approved action on the sandbox repository. This changes GitHub.
 
-    If GitHub fails, the action is returned with status "failed" and the reason in "error".
+    Refused if the issue was edited after the agent read it. If GitHub fails to make the change,
+    the action is returned with status "failed" and the reason in "error".
     """
     try:
-        action = execute_action(session, action_id, writer, approver)
+        action = execute_action(session, action_id, github, writer, approver)
     except ActionNotFound as error:
         raise HTTPException(status_code=404, detail="Proposed action not found.") from error
     return ProposedActionResponse.model_validate(action)

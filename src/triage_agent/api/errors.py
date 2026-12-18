@@ -16,7 +16,7 @@ from triage_agent.api.dependencies import (
 from triage_agent.clients.github import GitHubError, GitHubRateLimited, NotFoundOnGitHub
 from triage_agent.core.logging_config import error_chain
 from triage_agent.schemas.error import ErrorResponse
-from triage_agent.services.actions import ActionNotAllowed
+from triage_agent.services.actions import ActionNotAllowed, IssueChanged
 from triage_agent.services.runs import InvalidTransition
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,7 @@ def action_not_allowed(request: Request, error: Exception) -> JSONResponse:
     return error_response(403, str(error))
 
 
-def invalid_transition(request: Request, error: Exception) -> JSONResponse:
+def conflict(request: Request, error: Exception) -> JSONResponse:
     """409 Conflict: the request was fine, but the thing has already moved on."""
     log_refusal(error)
     return error_response(409, str(error))
@@ -105,5 +105,6 @@ def add_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ApprovalsNotConfigured, approvals_not_configured)
     app.add_exception_handler(SandboxNotConfigured, sandbox_not_configured)
     app.add_exception_handler(ActionNotAllowed, action_not_allowed)
-    app.add_exception_handler(InvalidTransition, invalid_transition)
+    app.add_exception_handler(InvalidTransition, conflict)
+    app.add_exception_handler(IssueChanged, conflict)
     app.add_exception_handler(Exception, unexpected_error)
