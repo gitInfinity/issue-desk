@@ -288,3 +288,13 @@ def test_no_transaction_is_open_while_waiting_for_git_or_the_llm(session, fakes,
     triage_issue(session, issue, github=None, llm=llm, update_checkout=update_checkout)
 
     assert open_during == {"git": False, "llm": False}
+
+
+def test_run_stops_at_the_configured_number_of_llm_calls(client, fakes, issue_id, app_state):
+    app_state("max_llm_calls", 2)
+    fakes.llm = FakeLLM(*[calls(("search_code", '{"query": "x"}'))] * 8)
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    assert run["error"] == "AgentGaveUp: no acceptable answer after 2 LLM calls"
+    assert len(fakes.llm.conversations) == 2

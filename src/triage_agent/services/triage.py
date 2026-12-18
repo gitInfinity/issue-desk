@@ -6,7 +6,7 @@ from collections.abc import Callable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from triage_agent.agent.loop import AgentGaveUp, triage
+from triage_agent.agent.loop import MAX_LLM_CALLS, AgentGaveUp, triage
 from triage_agent.agent.tools import ToolBox
 from triage_agent.clients.git import Checkout, GitError
 from triage_agent.clients.github import GitHubClient, GitHubError
@@ -31,6 +31,7 @@ def triage_issue(
     github: GitHubClient,
     llm: LLMClient,
     update_checkout: CheckoutUpdater,
+    max_llm_calls: int = MAX_LLM_CALLS,
 ) -> TriageRun:
     """Triage one issue. Returns the run, completed or failed.
 
@@ -59,6 +60,7 @@ def triage_issue(
                 body=body,
                 other_issues=earlier,
                 record=step_recorder(session, run_id),
+                max_llm_calls=max_llm_calls,
             )
             # One transaction: a completed run always has its drafts, and drafts never exist alone.
             draft_actions(session, run_id, issue_number, title, result)

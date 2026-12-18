@@ -11,6 +11,7 @@ for name in (
     "GITHUB_TOKEN",
     "OPENROUTER_API_KEY",
     "LLM_MODEL",
+    "MAX_LLM_CALLS",
     "APPROVAL_KEY",
     "APPROVER_NAME",
     "SANDBOX_REPOSITORY",

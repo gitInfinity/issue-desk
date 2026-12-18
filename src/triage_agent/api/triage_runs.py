@@ -3,7 +3,13 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 
-from triage_agent.api.dependencies import get_checkout_updater, get_github, get_llm, get_session
+from triage_agent.api.dependencies import (
+    get_checkout_updater,
+    get_github,
+    get_llm,
+    get_max_llm_calls,
+    get_session,
+)
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMClient
 from triage_agent.models import Issue, TriageRun
@@ -31,6 +37,7 @@ def post_triage_run(
     github: Annotated[GitHubClient, Depends(get_github)],
     llm: Annotated[LLMClient, Depends(get_llm)],
     update_checkout: Annotated[CheckoutUpdater, Depends(get_checkout_updater)],
+    max_llm_calls: Annotated[int, Depends(get_max_llm_calls)],
     issue_id: Annotated[int, Path(gt=0)],
 ) -> TriageRunResponse:
     """Triage one stored issue now. Takes up to a few minutes. Reads only: changes nothing.
@@ -40,7 +47,7 @@ def post_triage_run(
     issue = session.get(Issue, issue_id)
     if issue is None:
         raise HTTPException(status_code=404, detail="Issue not found.")
-    run = triage_issue(session, issue, github, llm, update_checkout)
+    run = triage_issue(session, issue, github, llm, update_checkout, max_llm_calls)
     return run_response(session, run)
 
 

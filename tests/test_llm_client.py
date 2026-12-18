@@ -111,3 +111,11 @@ def test_reply_without_choices_is_logged(caplog):
         llm_answering(body=completion() | {"choices": []}).complete([], tools=[])
 
     assert "failed: the response has no answer in it" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "model", ["z-ai/glm-5.3", "openai/gpt-5:nitro", "free", "x:free-trial", ""]
+)
+def test_a_model_that_is_not_free_is_refused(model):
+    with pytest.raises(ValueError, match="only free models"):
+        LLMClient(api_key="sk-or-example", model=model)

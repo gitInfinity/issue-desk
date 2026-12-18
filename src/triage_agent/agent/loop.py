@@ -17,7 +17,7 @@ from triage_agent.clients.llm import LLMClient, LLMReply
 
 logger = logging.getLogger(__name__)
 
-MAX_LLM_CALLS = 8  # From the spec. Caps cost, time and runaway loops.
+MAX_LLM_CALLS = 8  # The default, from the spec. Caps cost, time and runaway loops.
 
 SYSTEM_PROMPT = """You triage GitHub issues for the repository {repository}.
 
@@ -72,13 +72,14 @@ def triage(
     body: str | None,
     other_issues: list[tuple[int, str]],
     record: Recorder,
+    max_llm_calls: int = MAX_LLM_CALLS,
 ) -> TriageResult:
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT.format(repository=repository)},
         {"role": "user", "content": issue_message(title, body, other_issues)},
     ]
     tools = toolbox.definitions() + [SUBMIT_TOOL]
-    for call_number in range(1, MAX_LLM_CALLS + 1):
+    for call_number in range(1, max_llm_calls + 1):
         started = time.perf_counter()
         reply = llm.complete(messages, tools)
         record(
@@ -129,8 +130,8 @@ def triage(
                     "content": output or f"Error: {problem}",
                 }
             )
-    logger.warning("agent gave up after %s LLM calls", MAX_LLM_CALLS)
-    raise AgentGaveUp(f"no acceptable answer after {MAX_LLM_CALLS} LLM calls")
+    logger.warning("agent gave up after %s LLM calls", max_llm_calls)
+    raise AgentGaveUp(f"no acceptable answer after {max_llm_calls} LLM calls")
 
 
 def assistant_message(reply: LLMReply) -> dict:

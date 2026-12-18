@@ -45,6 +45,8 @@ class LLMClient:
         http_client: httpx2.Client | None = None,
         max_retries: int = 2,  # The SDK retries timeouts, 429 and 5xx, waiting longer each time.
     ):
+        if not model.endswith(":free"):  # Anything else would cost money.
+            raise ValueError("only free models are allowed: the name must end in :free")
         self.model = model
         self._client = openai.OpenAI(
             api_key=api_key,

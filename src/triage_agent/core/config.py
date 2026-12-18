@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     # Must support tool calling. Free models change often: check openrouter.ai/models.
     llm_model: str = "z-ai/glm-5.3:free"
+    # A run stops after this many LLM calls. The free limit is 50 a day for all runs together.
+    max_llm_calls: int = Field(8, ge=1, le=20)
 
     # Needed to approve or reject actions. Send it in the X-Approval-Key header. Without it,
     # nobody can approve, so nothing can ever change on GitHub.

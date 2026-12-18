@@ -44,6 +44,10 @@ def get_llm(request: Request) -> LLMClient:
     return request.app.state.llm
 
 
+def get_max_llm_calls(request: Request) -> int:
+    return request.app.state.max_llm_calls
+
+
 def get_writer(request: Request) -> GitHubWriter:
     if request.app.state.writer is None:
         raise SandboxNotConfigured()

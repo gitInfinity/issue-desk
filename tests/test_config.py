@@ -84,3 +84,17 @@ def test_sandbox_token_is_hidden_when_printed(monkeypatch):
     monkeypatch.setenv("SANDBOX_GITHUB_TOKEN", "write-token-example")
 
     assert "write-token-example" not in repr(Settings(_env_file=None))
+
+
+@pytest.mark.parametrize("value", ["0", "21", "many"])
+def test_llm_call_limit_must_be_sensible(monkeypatch, value):
+    monkeypatch.setenv("MAX_LLM_CALLS", value)
+
+    with pytest.raises(ValidationError, match="max_llm_calls"):
+        Settings(_env_file=None)
+
+
+def test_llm_call_limit_is_eight_unless_changed(monkeypatch):
+    assert Settings(_env_file=None).max_llm_calls == 8
+    monkeypatch.setenv("MAX_LLM_CALLS", "3")
+    assert Settings(_env_file=None).max_llm_calls == 3
