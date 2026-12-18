@@ -1,5 +1,7 @@
 import json
 import subprocess
+import threading
+from contextvars import copy_context
 from datetime import UTC, datetime
 
 import httpx2
@@ -7,13 +9,13 @@ import pytest
 from sqlalchemy import insert
 from sqlalchemy.exc import OperationalError
 
-from triage_agent.api.dependencies import get_checkout_updater, get_github, get_llm
+from triage_agent.api.dependencies import get_checkout_updater, get_github, get_llm, get_worker
 from triage_agent.clients.git import Checkout, GitError
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMError, LLMReply, ToolCall
 from triage_agent.main import app
 from triage_agent.models import Issue, Repository
-from triage_agent.services.triage import triage_issue
+from triage_agent.services.triage import perform_run, queue_run
 
 pytestmark = pytest.mark.integration
 
@@ -55,6 +57,34 @@ class FakeLLM:
         return reply
 
 
+class LaterWorker:
+    """Keeps jobs until the test runs them, on the test's own connection and thread.
+
+    The real worker is tested in test_background_runs.py.
+    """
+
+    def __init__(self):
+        self.jobs = []
+        self.stopping = threading.Event()
+
+    def submit(self, job):
+        self.jobs.append((copy_context(), job))
+
+    def run_all(self):
+        while self.jobs:
+            context, job = self.jobs.pop(0)
+            context.run(job)
+
+
+def triage(client, fakes, issue_id):
+    """Start a run, let the worker finish it, and return the result."""
+    response = client.post(f"/issues/{issue_id}/triage-runs")
+    assert response.status_code == 202
+    assert (response.json()["status"], response.json()["steps"]) == ("queued", [])
+    fakes.worker.run_all()
+    return client.get(f"/triage-runs/{response.json()['id']}").json()
+
+
 @pytest.fixture
 def fakes(monkeypatch, tmp_path):
     """Fake LLM, GitHub and checkout. Set fakes.llm, or fakes.checkout_error, in a test."""
@@ -74,6 +104,8 @@ def fakes(monkeypatch, tmp_path):
             return Checkout(path=repo, commit_sha="c0ffee" * 6 + "abcd")
 
     f = Fakes()
+    f.worker = LaterWorker()
+    monkeypatch.setitem(app.dependency_overrides, get_worker, lambda: f.worker)
     github = GitHubClient(
         token=None,
         transport=httpx2.MockTransport(lambda r: httpx2.Response(500)),
@@ -114,10 +146,8 @@ def test_successful_run_is_completed_with_every_step(client, fakes, issue_id):
         calls(("search_code", '{"query": "due_by"}')), calls(("submit_triage", json.dumps(ANSWER)))
     )
 
-    response = client.post(f"/issues/{issue_id}/triage-runs")
+    run = triage(client, fakes, issue_id)
 
-    assert response.status_code == 201
-    run = response.json()
     assert (run["status"], run["category"], run["model"]) == ("completed", "bug", "fake-model")
     assert run["commit_sha"].startswith("c0ffee")
     assert [(s["sequence"], s["kind"], s["name"]) for s in run["steps"]] == [
@@ -126,11 +156,10 @@ def test_successful_run_is_completed_with_every_step(client, fakes, issue_id):
         (3, "llm_call", "fake-model"),
         (4, "tool_call", "submit_triage"),
     ]
-    assert client.get(f"/triage-runs/{run['id']}").json() == run
 
 
 def test_earlier_issues_are_offered_as_duplicate_candidates(client, fakes, issue_id):
-    client.post(f"/issues/{issue_id}/triage-runs")
+    triage(client, fakes, issue_id)
 
     first_prompt = fakes.llm.conversations[0][1]["content"]
     assert '{"number": 1, "title": "Due-by filter misses today\'s tasks"}' in first_prompt
@@ -152,7 +181,7 @@ def test_failed_run_is_kept_with_its_reason(client, fakes, issue_id, failure, ex
     else:
         fakes.checkout_error = GitError("clone failed: not found")
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert run["status"] == "failed"
     assert run["error"] == expected_error
@@ -184,14 +213,14 @@ def test_a_bug_still_closes_the_run_and_then_surfaces(client, fakes, issue_id, d
     fakes.llm = FakeLLM(RuntimeError("bug in our code"))
 
     with pytest.raises(RuntimeError, match="bug in our code"):
-        client.post(f"/issues/{issue_id}/triage-runs")
+        triage(client, fakes, issue_id)
 
     status, error = db.execute(select(TriageRun.status, TriageRun.error)).one()
     assert (status, error) == ("failed", "RuntimeError: bug in our code")
 
 
 def test_completed_run_drafts_pending_actions(client, fakes, issue_id):
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     actions = {a["action_type"]: a for a in run["actions"]}
     assert set(actions) == {"add_labels", "post_reply", "open_fix_plan_pr"}
@@ -212,7 +241,7 @@ def test_question_gets_a_reply_but_no_fix_plan(client, fakes, issue_id):
     answer = ANSWER | {"category": "question", "labels": [], "fix_plan": "should be ignored"}
     fakes.llm = FakeLLM(calls(("submit_triage", json.dumps(answer))))
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert [a["action_type"] for a in run["actions"]] == ["post_reply"]
 
@@ -220,7 +249,7 @@ def test_question_gets_a_reply_but_no_fix_plan(client, fakes, issue_id):
 def test_failed_run_drafts_nothing(client, fakes, issue_id):
     fakes.llm = FakeLLM(LLMError("down"))
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert run["actions"] == []
     assert client.get("/proposed-actions").json() == []
@@ -233,7 +262,7 @@ def test_unknown_action_status_filter_is_rejected(client):
 def test_failed_run_can_be_traced_in_the_logs(client, fakes, issue_id, read_logs):
     fakes.llm = FakeLLM(calls(("read_file", '{"path": "nope.py"}')), LLMError("free limit reached"))
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     lines = read_logs()
     [failure] = [line for line in lines if "triage failed" in line]
@@ -244,7 +273,8 @@ def test_failed_run_can_be_traced_in_the_logs(client, fakes, issue_id, read_logs
     assert "WARNING" in tool and f"[run={run['id']}]" in tool and "no such file" in tool
     # The same request ID links the run to the request that started it.
     request_id = failure.split("[")[1][:8]
-    assert f"[{request_id}] [-]" in lines[-1] and "/triage-runs' status=201" in lines[-1]
+    [request] = [line for line in lines if "/triage-runs' status=202" in line]
+    assert f"[{request_id}] [-]" in request
 
 
 def test_reason_is_logged_even_if_it_cannot_be_saved(
@@ -256,14 +286,13 @@ def test_reason_is_logged_even_if_it_cannot_be_saved(
     monkeypatch.setattr("triage_agent.services.triage.fail_run", database_gone)
     fakes.llm = FakeLLM(LLMError("free limit reached"))
 
-    response = client.post(f"/issues/{issue_id}/triage-runs")
-
-    assert response.status_code == 503
+    with pytest.raises(OperationalError):  # The real worker logs this with its traceback.
+        triage(client, fakes, issue_id)
     assert any("triage failed: LLMError: free limit reached" in line for line in read_logs())
 
 
 def test_logs_never_contain_issue_text_or_answers(client, fakes, issue_id, read_logs):
-    client.post(f"/issues/{issue_id}/triage-runs")
+    triage(client, fakes, issue_id)
 
     everything = "\n".join(read_logs())
     for private in ("Tasks due today", ANSWER["reply"], ANSWER["reasoning"], ANSWER["fix_plan"]):
@@ -283,9 +312,9 @@ def test_no_transaction_is_open_while_waiting_for_git_or_the_llm(session, fakes,
         return fakes.update_checkout(owner, name)
 
     llm = WatchingLLM(calls(("submit_triage", json.dumps(ANSWER))))
-    issue = session.get(Issue, issue_id)
+    run = queue_run(session, session.get(Issue, issue_id))
 
-    triage_issue(session, issue, github=None, llm=llm, update_checkout=update_checkout)
+    perform_run(session, run.id, github=None, llm=llm, update_checkout=update_checkout)
 
     assert open_during == {"git": False, "llm": False}
 
@@ -294,7 +323,7 @@ def test_run_stops_at_the_configured_number_of_llm_calls(client, fakes, issue_id
     app_state("max_llm_calls", 2)
     fakes.llm = FakeLLM(*[calls(("search_code", '{"query": "x"}'))] * 8)
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert run["error"] == "AgentGaveUp: no acceptable answer after 2 LLM calls"
     assert len(fakes.llm.conversations) == 2
@@ -322,7 +351,7 @@ def test_strange_llm_output_never_breaks_a_run(client, fakes, issue_id, bad_call
     good = ("submit_triage", json.dumps(ANSWER))
     fakes.llm = FakeLLM(calls(bad_call), calls(good))
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert run["status"] == "completed"
     assert run["steps"][1]["error"] is not None  # The LLM was told, and corrected itself.
@@ -335,7 +364,7 @@ def test_null_character_in_a_tool_call_can_be_stored(client, fakes, issue_id):
         calls(("submit_triage", json.dumps(ANSWER))),
     )
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert run["status"] == "completed"
     assert run["steps"][1]["input"] == {"arguments": '{"query": "a\ufffd"}'}
@@ -352,7 +381,21 @@ def test_obeying_an_injected_instruction_changes_nothing(client, fakes, issue_id
         calls(("submit_triage", json.dumps(ANSWER | {"reply": "I deleted store.py"}))),
     )
 
-    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+    run = triage(client, fakes, issue_id)
 
     assert all(step["error"] for step in run["steps"][1:4])
     assert {a["status"] for a in run["actions"]} == {"pending"}  # A person still decides.
+
+
+def test_same_issue_cannot_be_triaged_twice_at_once(client, fakes, issue_id):
+    """A double click would otherwise use twice the free LLM calls."""
+    fakes.llm = FakeLLM(*[calls(("submit_triage", json.dumps(ANSWER)))] * 2)
+    first = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    second = client.post(f"/issues/{issue_id}/triage-runs")
+
+    assert second.status_code == 409
+    assert second.json()["detail"] == f"run {first['id']} is already triaging this issue"
+    assert len(fakes.worker.jobs) == 1
+    fakes.worker.run_all()
+    assert triage(client, fakes, issue_id)["id"] != first["id"]  # Afterwards it is fine again.

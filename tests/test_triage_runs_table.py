@@ -67,3 +67,11 @@ def test_editing_the_issue_does_not_change_the_snapshot(db, issue_id):
 def test_impossible_runs_are_rejected(db, issue_id, values, broken_rule):
     with pytest.raises(IntegrityError, match=broken_rule):
         add_run(db, issue_id, **values)
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_an_issue_has_at_most_one_unfinished_run(db, issue_id, status):
+    add_run(db, issue_id, status="running")
+
+    with pytest.raises(IntegrityError, match="uq_triage_runs_unfinished_issue"):
+        add_run(db, issue_id, status=status)

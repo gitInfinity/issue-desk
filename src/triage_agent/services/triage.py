@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from threading import Event
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -18,37 +19,58 @@ from triage_agent.services.runs import complete_run, create_run, fail_run, start
 
 logger = logging.getLogger(__name__)
 
-# Failures we expect from the outside world. Anything else is a bug and is raised again.
-EXPECTED_FAILURES = (GitError, GitHubError, LLMError, AgentGaveUp)
 MAX_EARLIER_ISSUES = 50
 
 CheckoutUpdater = Callable[[str, str], Checkout]
 
 
-def triage_issue(
+class RunInterrupted(Exception):
+    pass
+
+
+# Failures we expect from the outside world. Anything else is a bug and is raised again.
+EXPECTED_FAILURES = (GitError, GitHubError, LLMError, AgentGaveUp, RunInterrupted)
+
+
+def queue_run(session: Session, issue: Issue) -> TriageRun:
+    """Save a new queued run. perform_run does the work, usually in the background."""
+    run = create_run(session, issue)
+    session.commit()
+    return run
+
+
+def perform_run(
     session: Session,
-    issue: Issue,
+    run_id: int,
     github: GitHubClient,
     llm: LLMClient,
     update_checkout: CheckoutUpdater,
     max_llm_calls: int = MAX_LLM_CALLS,
-) -> TriageRun:
-    """Triage one issue. Returns the run, completed or failed.
+    stopping: Event | None = None,
+) -> None:
+    """Carry out one queued run. Afterwards it is completed or failed.
 
     Commits after every step, so progress is saved and no database transaction stays open while
-    we wait for git, GitHub or the LLM.
+    we wait for git, GitHub or the LLM. When `stopping` is set, the run ends before its next LLM
+    call.
     """
+    run = session.get_one(TriageRun, run_id)
+    issue = session.get_one(Issue, run.issue_id)
     repository = session.get_one(Repository, issue.repository_id)
-    owner, name = repository.owner, repository.name
-    issue_number = issue.number
-    earlier = earlier_issues(session, issue)
-    run = create_run(session, issue)
     # Read before the commit: afterwards SQLAlchemy reloads fields on first use, which would open
     # a transaction and keep it open while we wait. The title and text are the run's snapshot.
-    run_id, title, body = run.id, run.issue_title, run.issue_body
+    owner, name, issue_number = repository.owner, repository.name, issue.number
+    title, body = run.issue_title, run.issue_body
+    earlier = earlier_issues(session, issue)
     session.commit()
+
+    def check_stopping() -> None:
+        if stopping is not None and stopping.is_set():
+            raise RunInterrupted("the app was stopped")
+
     with log_work(f"run={run_id}"):
         try:
+            check_stopping()
             checkout = update_checkout(owner, name)
             start_run(session, run, commit_sha=checkout.commit_sha, model=llm.model)
             session.commit()
@@ -61,6 +83,7 @@ def triage_issue(
                 other_issues=earlier,
                 record=step_recorder(session, run_id),
                 max_llm_calls=max_llm_calls,
+                before_llm_call=check_stopping,
             )
             # One transaction: a completed run always has its drafts, and drafts never exist alone.
             draft_actions(session, run_id, issue_number, title, result)
@@ -74,7 +97,6 @@ def triage_issue(
             session.commit()
             if not isinstance(error, EXPECTED_FAILURES):
                 raise
-    return run
 
 
 def earlier_issues(session: Session, issue: Issue) -> list[tuple[int, str]]:

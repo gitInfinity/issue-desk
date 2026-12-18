@@ -8,6 +8,7 @@ import logging
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from triage_agent.agent.result import TriageResult
@@ -21,6 +22,7 @@ ALLOWED_MOVES = {
     "completed": set(),
     "failed": set(),
 }
+UNFINISHED = ("queued", "running")
 MAX_ERROR_CHARS = 1_000
 
 
@@ -28,12 +30,29 @@ class InvalidTransition(Exception):
     pass
 
 
+class AlreadyTriaging(Exception):
+    pass
+
+
 def create_run(session: Session, issue: Issue) -> TriageRun:
-    """A new, queued run with its own copy of the issue as it is now."""
-    run = TriageRun(issue_id=issue.id, issue_title=issue.title, issue_body=issue.body)
-    session.add(run)
-    session.flush()  # Sends the INSERT, so the run gets its id and server defaults.
-    session.refresh(run)
+    """A new, queued run with its own copy of the issue as it is now.
+
+    The database allows one unfinished run per issue, which also settles two clicks at once.
+    """
+    run_id = session.scalar(
+        insert(TriageRun)
+        .values(issue_id=issue.id, issue_title=issue.title, issue_body=issue.body)
+        .on_conflict_do_nothing()
+        .returning(TriageRun.id)
+    )
+    if run_id is None:
+        unfinished = session.scalar(
+            select(TriageRun.id).where(
+                TriageRun.issue_id == issue.id, TriageRun.status.in_(UNFINISHED)
+            )
+        )
+        raise AlreadyTriaging(f"run {unfinished} is already triaging this issue")
+    run = session.get_one(TriageRun, run_id)
     logger.info("run %s created for issue_id=%s", run.id, issue.id)
     return run
 
@@ -66,7 +85,7 @@ def fail_abandoned_runs(session: Session) -> int:
     still working on. The grown-up version records which worker owns a run and when it last
     reported progress.
     """
-    runs = session.scalars(select(TriageRun).where(TriageRun.status.in_(["queued", "running"])))
+    runs = session.scalars(select(TriageRun).where(TriageRun.status.in_(UNFINISHED)))
     count = 0
     for run in runs.all():
         try:

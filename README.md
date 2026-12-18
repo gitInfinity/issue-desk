@@ -36,7 +36,9 @@ Restart the app after changing `.env`.
 
 1. `POST /repositories` with `{"owner": "encode", "name": "httpx"}`
 2. `POST /repositories/{repository_id}/issues/{number}/fetch` copies an issue from GitHub.
-3. `POST /issues/{issue_id}/triage-runs` runs the agent. This can take a few minutes.
+3. `POST /issues/{issue_id}/triage-runs` starts the agent and returns a run `id` straight away. Runs
+   happen one at a time and can take a few minutes: repeat `GET /triage-runs/{run_id}` until its
+   `status` is `completed` or `failed`.
 4. `POST /proposed-actions/{action_id}/approve` or `/reject`, with your key in `X-Approval-Key`.
 5. `POST /proposed-actions/{action_id}/execute` carries out an approved action on the sandbox repository.
 

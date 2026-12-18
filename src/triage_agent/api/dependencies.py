@@ -2,7 +2,7 @@
 
 import logging
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import partial
 from typing import Annotated
 
@@ -14,8 +14,11 @@ from triage_agent.clients.git import update_checkout
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.clients.llm import LLMClient
+from triage_agent.services.worker import RunWorker
 
 logger = logging.getLogger(__name__)
+
+SessionFactory = Callable[[], Session]
 
 
 class LLMNotConfigured(Exception):
@@ -48,6 +51,10 @@ def get_max_llm_calls(request: Request) -> int:
     return request.app.state.max_llm_calls
 
 
+def get_worker(request: Request) -> RunWorker:
+    return request.app.state.worker  # Created when the server starts.
+
+
 def get_writer(request: Request) -> GitHubWriter:
     if request.app.state.writer is None:
         raise SandboxNotConfigured()
@@ -74,7 +81,14 @@ def require_approver(
     return request.app.state.approver_name
 
 
-def get_session(engine: Annotated[Engine, Depends(get_engine)]) -> Iterator[Session]:
+def get_session_factory(engine: Annotated[Engine, Depends(get_engine)]) -> SessionFactory:
+    """For background work, which needs its own session after the request has ended."""
+    return partial(Session, engine)
+
+
+def get_session(
+    new_session: Annotated[SessionFactory, Depends(get_session_factory)],
+) -> Iterator[Session]:
     """One session per request. Its connection goes back to the pool even if the request fails."""
-    with Session(engine) as session:
+    with new_session() as session:
         yield session

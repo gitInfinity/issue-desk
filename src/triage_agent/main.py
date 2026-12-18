@@ -18,6 +18,7 @@ from triage_agent.core.logging_config import log_requests, setup_logging
 from triage_agent.db.engine import create_db_engine
 from triage_agent.services.actions import fail_interrupted_actions
 from triage_agent.services.runs import fail_abandoned_runs
+from triage_agent.services.worker import RunWorker
 
 settings = Settings()
 setup_logging(settings.log_level)
@@ -35,7 +36,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except OperationalError:
         # Start anyway: /ready reports the problem, and the cleanup runs at the next start.
         logger.error("startup cleanup skipped: database unavailable")
+    app.state.worker = RunWorker()  # After the cleanup, so it can't close a new run.
     yield
+    app.state.worker.stop()  # First: its job still uses everything closed below.
     app.state.github.close()
     if app.state.writer is not None:
         app.state.writer.close()

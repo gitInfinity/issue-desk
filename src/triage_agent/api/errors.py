@@ -17,7 +17,7 @@ from triage_agent.clients.github import GitHubError, GitHubRateLimited, NotFound
 from triage_agent.core.logging_config import error_chain
 from triage_agent.schemas.error import ErrorResponse
 from triage_agent.services.actions import ActionNotAllowed, IssueChanged
-from triage_agent.services.runs import InvalidTransition
+from triage_agent.services.runs import AlreadyTriaging, InvalidTransition
 
 logger = logging.getLogger(__name__)
 
@@ -107,4 +107,5 @@ def add_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ActionNotAllowed, action_not_allowed)
     app.add_exception_handler(InvalidTransition, conflict)
     app.add_exception_handler(IssueChanged, conflict)
+    app.add_exception_handler(AlreadyTriaging, conflict)
     app.add_exception_handler(Exception, unexpected_error)

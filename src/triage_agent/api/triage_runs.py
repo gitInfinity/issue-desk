@@ -4,11 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 
 from triage_agent.api.dependencies import (
+    SessionFactory,
     get_checkout_updater,
     get_github,
     get_llm,
     get_max_llm_calls,
     get_session,
+    get_session_factory,
+    get_worker,
 )
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMClient
@@ -22,32 +25,57 @@ from triage_agent.schemas.triage_run import (
 )
 from triage_agent.services.actions import list_actions
 from triage_agent.services.history import get_history
-from triage_agent.services.triage import CheckoutUpdater, get_run, list_steps, triage_issue
+from triage_agent.services.triage import (
+    CheckoutUpdater,
+    get_run,
+    list_steps,
+    perform_run,
+    queue_run,
+)
+from triage_agent.services.worker import RunWorker
 
 router = APIRouter(tags=["triage runs"], responses={503: {"model": ErrorResponse}})
 
 
 @router.post(
     "/issues/{issue_id}/triage-runs",
-    status_code=201,
-    responses={404: {"model": ErrorResponse}},
+    status_code=202,  # Accepted: the work is not finished yet.
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
 )
 def post_triage_run(
     session: Annotated[Session, Depends(get_session)],
+    new_session: Annotated[SessionFactory, Depends(get_session_factory)],
+    worker: Annotated[RunWorker, Depends(get_worker)],
     github: Annotated[GitHubClient, Depends(get_github)],
     llm: Annotated[LLMClient, Depends(get_llm)],
     update_checkout: Annotated[CheckoutUpdater, Depends(get_checkout_updater)],
     max_llm_calls: Annotated[int, Depends(get_max_llm_calls)],
     issue_id: Annotated[int, Path(gt=0)],
 ) -> TriageRunResponse:
-    """Triage one stored issue now. Takes up to a few minutes. Reads only: changes nothing.
+    """Start triaging one stored issue, and return the run straight away. Changes nothing on GitHub.
 
-    A run that fails is still returned, with status "failed" and the reason in "error".
+    The work goes on in the background, one run at a time, and can take a few minutes. Look at
+    `GET /triage-runs/{id}` until the status is "completed", or "failed" with the reason in "error".
     """
     issue = session.get(Issue, issue_id)
     if issue is None:
         raise HTTPException(status_code=404, detail="Issue not found.")
-    run = triage_issue(session, issue, github, llm, update_checkout, max_llm_calls)
+    run = queue_run(session, issue)
+    run_id = run.id
+
+    def job() -> None:
+        with new_session() as background_session:  # The request's own session is closed by then.
+            perform_run(
+                background_session,
+                run_id,
+                github,
+                llm,
+                update_checkout,
+                max_llm_calls,
+                worker.stopping,
+            )
+
+    worker.submit(job)
     return run_response(session, run)
 
 

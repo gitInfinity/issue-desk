@@ -81,6 +81,7 @@ def triage(
     other_issues: list[tuple[int, str]],
     record: Recorder,
     max_llm_calls: int = MAX_LLM_CALLS,
+    before_llm_call: Callable[[], None] = lambda: None,  # May raise to end the run.
 ) -> TriageResult:
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT.format(repository=repository)},
@@ -89,6 +90,7 @@ def triage(
     shown = {number for number, _ in other_issues}
     tools = toolbox.definitions() + [SUBMIT_TOOL]
     for call_number in range(1, max_llm_calls + 1):
+        before_llm_call()
         started = time.perf_counter()
         reply = llm.complete(messages, tools)
         record(

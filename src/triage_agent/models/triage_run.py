@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from triage_agent.db.base import Base
@@ -21,6 +21,13 @@ class TriageRun(Base):
             name="completed_has_category",
         ),
         CheckConstraint("status <> 'failed' OR error IS NOT NULL", name="failed_has_error"),
+        # Two unfinished runs for one issue would waste LLM calls on the same question.
+        Index(
+            "uq_triage_runs_unfinished_issue",
+            "issue_id",
+            unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

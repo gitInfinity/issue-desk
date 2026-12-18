@@ -73,6 +73,7 @@ There is no path from `pending` to `executing`, so unapproved work cannot run.
 
 - `audit_events` rows can't be updated or deleted: a trigger refuses it.
 - A proposed action's `payload` can't change once drafted: a trigger refuses it.
+- An issue has at most one unfinished (`queued` or `running`) run.
 - An action that isn't `pending` must record who decided and when.
 
 Who may approve (v1): anyone holding the single `APPROVAL_KEY` from `.env`, recorded under

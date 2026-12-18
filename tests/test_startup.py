@@ -13,18 +13,19 @@ def test_unfinished_runs_are_failed_and_finished_ones_are_left_alone(session, db
     repository_id = db.execute(
         insert(Repository).values(owner="a", name="b").returning(Repository.id)
     ).scalar_one()
-    issue_id = db.execute(
-        insert(Issue)
-        .values(
-            repository_id=repository_id,
-            number=1,
-            title="t",
-            state="open",
-            github_updated_at="2026-12-01T00:00:00Z",
-        )
-        .returning(Issue.id)
-    ).scalar_one()
-    for status, extra in [("queued", {}), ("running", {}), ("completed", {"category": "bug"})]:
+    statuses = [("queued", {}), ("running", {}), ("completed", {"category": "bug"})]
+    for number, (status, extra) in enumerate(statuses, start=1):
+        issue_id = db.execute(
+            insert(Issue)
+            .values(
+                repository_id=repository_id,
+                number=number,
+                title="t",
+                state="open",
+                github_updated_at="2026-12-01T00:00:00Z",
+            )
+            .returning(Issue.id)
+        ).scalar_one()
         db.execute(
             insert(TriageRun).values(issue_id=issue_id, issue_title="t", status=status, **extra)
         )

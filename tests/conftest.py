@@ -30,7 +30,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
-from triage_agent.api.dependencies import get_session  # noqa: E402
+from triage_agent.api.dependencies import get_session_factory  # noqa: E402
 from triage_agent.clients.github import (  # noqa: E402
     GitHubCommit,
     GitHubCommitSummary,
@@ -63,11 +63,10 @@ def db(migrated_database):
 def client(db, monkeypatch):
     """Calls the API. Endpoints share the test's connection, so they see its unsaved rows."""
 
-    def session_for_test():
-        with Session(db, join_transaction_mode="create_savepoint") as session:
-            yield session
+    def new_session():
+        return Session(db, join_transaction_mode="create_savepoint")
 
-    monkeypatch.setitem(app.dependency_overrides, get_session, session_for_test)
+    monkeypatch.setitem(app.dependency_overrides, get_session_factory, lambda: new_session)
     return TestClient(app)
 
 
