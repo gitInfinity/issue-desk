@@ -44,7 +44,7 @@
 - [x] Approve and reject with `X-Approval-Key`; every run and action status change saved with an `audit_events` row in the same transaction; database triggers make audit rows insert-only and payloads frozen
 - [x] `POST /proposed-actions/{id}/execute` adds approved labels, on the sandbox repository only (not yet tried on real GitHub)
 - [x] The same endpoint posts an approved reply, exactly as approved (not yet tried on real GitHub)
-- [ ] Open a pull request with an approved fix plan
+- [x] Open a pull request that adds an approved fix plan as one Markdown file (not yet tried on real GitHub)
 
 ## Next
 

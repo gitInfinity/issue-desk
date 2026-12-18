@@ -33,8 +33,11 @@ def draft_actions(
                 "open_fix_plan_pr",
                 {
                     "title": f"Fix plan for #{issue_number}: {issue_title[:60]}",
-                    "path": f"docs/fix-plans/issue-{issue_number}.md",
+                    # The run's ID keeps a later plan for the same issue from colliding.
+                    "path": f"docs/fix-plans/issue-{issue_number}-run-{run_id}.md",
                     "body": result.fix_plan,
+                    "description": f"Adds a fix plan for #{issue_number} as a document. "
+                    "It changes no code.",
                 },
             )
         )
@@ -71,10 +74,6 @@ class ActionNotAllowed(Exception):
     """The repository isn't one we may change."""
 
 
-class ActionNotSupported(Exception):
-    """We can draft this type of action, but not carry it out yet."""
-
-
 def decide_action(
     session: Session, action_id: int, approve: bool, approver: str, note: str | None = None
 ) -> ProposedAction:
@@ -102,8 +101,6 @@ def execute_action(
     action = session.get(ProposedAction, action_id)
     if action is None:
         raise ActionNotFound(f"proposed action {action_id} not found")
-    if action.action_type not in ("add_labels", "post_reply"):
-        raise ActionNotSupported(f"carrying out {action.action_type} is not built yet")
     run = session.get_one(TriageRun, action.run_id)
     issue = session.get_one(Issue, run.issue_id)
     repository = session.get_one(Repository, issue.repository_id)
@@ -120,8 +117,10 @@ def execute_action(
     try:
         if action_type == "add_labels":
             url = writer.add_labels(issue_number, payload["labels"])
-        else:
+        elif action_type == "post_reply":
             url = writer.post_reply(issue_number, payload["body"])
+        else:
+            url = writer.open_fix_plan_pr(branch=f"triage/fix-plan-{action_id}", **payload)
     except Exception as error:
         move_action(session, action, "failed", actor="system", error=str(error)[:1_000])
         session.commit()

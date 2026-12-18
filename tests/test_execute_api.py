@@ -152,14 +152,26 @@ def test_reply_is_never_posted_twice(client, db, github, add_action):
     assert len(github.requests) == 1
 
 
-def test_unsupported_action_stays_approved(client, db, github, add_action):
-    action_id = add_action(action_type="open_fix_plan_pr", payload={"body": "Plan"})
+def test_approved_fix_plan_becomes_a_pull_request(client, db, github, add_action):
+    pr_url = "https://github.com/acme/taskpad/pull/9"
+    # One answer with every field the five calls look for.
+    github.answer = httpx2.Response(
+        201, json={"default_branch": "main", "object": {"sha": "a" * 40}, "html_url": pr_url}
+    )
+    payload = {
+        "title": "Fix plan for #4",
+        "path": "docs/fix-plans/issue-4-run-1.md",
+        "body": "Change < to <=.",
+        "description": "Adds a plan only.",
+    }
+    action_id = add_action(action_type="open_fix_plan_pr", payload=payload)
 
     response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
 
-    assert response.status_code == 501
-    assert github.requests == []
-    assert status(db) == "approved"
+    assert (response.json()["status"], response.json()["result_url"]) == ("succeeded", pr_url)
+    assert json.loads(github.requests[2].content)["ref"] == (
+        f"refs/heads/triage/fix-plan-{action_id}"
+    )
 
 
 @pytest.mark.parametrize(

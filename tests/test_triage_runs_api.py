@@ -198,8 +198,9 @@ def test_completed_run_drafts_pending_actions(client, fakes, issue_id):
     assert actions["post_reply"]["payload"] == {"body": "Thanks! This is a bug."}
     assert actions["open_fix_plan_pr"]["payload"] == {
         "title": "Fix plan for #4: Tasks due today don't show up",
-        "path": "docs/fix-plans/issue-4.md",
+        "path": f"docs/fix-plans/issue-4-run-{run['id']}.md",
         "body": "Change < to <= in filters.py.",
+        "description": "Adds a fix plan for #4 as a document. It changes no code.",
     }
     pending = client.get("/proposed-actions?status=pending").json()
     assert [a["id"] for a in pending] == [a["id"] for a in run["actions"]]

@@ -57,7 +57,7 @@ def reject(
 
 @router.post(
     "/proposed-actions/{action_id}/execute",
-    responses=DECISION_ERRORS | {403: {"model": ErrorResponse}, 501: {"model": ErrorResponse}},
+    responses=DECISION_ERRORS | {403: {"model": ErrorResponse}},
 )
 def execute(
     session: Annotated[Session, Depends(get_session)],
