@@ -1,4 +1,4 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
@@ -52,16 +52,6 @@ def get_triage_run(
     if run is None:
         raise HTTPException(status_code=404, detail="Triage run not found.")
     return run_response(session, run)
-
-
-@router.get("/proposed-actions")
-def get_proposed_actions(
-    session: Annotated[Session, Depends(get_session)],
-    status: Literal["pending", "approved", "rejected", "executing", "succeeded", "failed"]
-    | None = None,
-) -> list[ProposedActionResponse]:
-    """Drafted changes, oldest first. Use status=pending to see what is waiting for approval."""
-    return [ProposedActionResponse.model_validate(a) for a in list_actions(session, status)]
 
 
 def run_response(session: Session, run: TriageRun) -> TriageRunResponse:

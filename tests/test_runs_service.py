@@ -121,3 +121,18 @@ def test_only_one_of_two_racing_workers_can_start_a_run(session, issue, db):
 def test_unacceptable_answers_are_rejected(changes):
     with pytest.raises(ValidationError):
         result(**changes)
+
+
+def test_every_run_status_change_is_audited(session, issue, db):
+    from triage_agent.models import AuditEvent
+
+    run = create_run(session, issue)
+    start_run(session, run, commit_sha="a", model="m")
+    complete_run(session, run, result())
+
+    events = db.execute(
+        select(AuditEvent.actor, AuditEvent.old_status, AuditEvent.new_status).order_by(
+            AuditEvent.id
+        )
+    ).all()
+    assert events == [("system", "queued", "running"), ("system", "running", "completed")]

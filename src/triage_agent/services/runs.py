@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from triage_agent.agent.result import TriageResult
-from triage_agent.models import Issue, TriageRun
+from triage_agent.models import AuditEvent, Issue, TriageRun
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,9 @@ def fail_abandoned_runs(session: Session) -> int:
     return count
 
 
-def move(session: Session, run: TriageRun, new_status: str, **changes) -> None:
+def move(
+    session: Session, run: TriageRun, new_status: str, actor: str = "system", **changes
+) -> None:
     old_status = run.status
     if new_status not in ALLOWED_MOVES[old_status]:
         raise InvalidTransition(f"run {run.id} cannot go from {old_status} to {new_status}")
@@ -92,6 +94,16 @@ def move(session: Session, run: TriageRun, new_status: str, **changes) -> None:
     )
     if result.rowcount != 1:  # Someone else moved it first.
         raise InvalidTransition(f"run {run.id} is no longer {old_status}")
+    # Same transaction as the change: neither can be saved without the other.
+    session.add(
+        AuditEvent(
+            run_id=run.id,
+            actor=actor,
+            event_type="run_status_changed",
+            old_status=old_status,
+            new_status=new_status,
+        )
+    )
     session.refresh(run)
     logger.info("run %s %s -> %s", run.id, old_status, new_status)
 

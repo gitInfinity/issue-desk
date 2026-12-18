@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from triage_agent.api import health, repositories, triage_runs
+from triage_agent.api import actions, health, repositories, triage_runs
 from triage_agent.api.errors import add_error_handlers
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMClient
@@ -48,8 +48,11 @@ app.state.llm = (
     if settings.openrouter_api_key
     else None  # The app still starts; only triage needs a key.
 )
+app.state.approval_key = settings.approval_key
+app.state.approver_name = settings.approver_name
 app.middleware("http")(log_requests)
 add_error_handlers(app)
 app.include_router(health.router)
 app.include_router(repositories.router)
 app.include_router(triage_runs.router)
+app.include_router(actions.router)

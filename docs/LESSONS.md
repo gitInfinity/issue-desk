@@ -11,3 +11,4 @@
 - When testing for stale data, keep a reference to the earlier object, or the test can't see the problem.
 - If a test may swap a fake's behaviour later, have the fake look it up on each call.
 - Check the error message, not just its type, so a test cannot pass for the wrong reason.
+- Never monkeypatch `app.state` (it keeps values outside `__dict__`); use the `app_state` fixture.

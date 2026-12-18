@@ -165,8 +165,8 @@ def test_unknown_run_gives_404(client):
     assert client.get("/triage-runs/999999").status_code == 404
 
 
-def test_without_an_llm_key_triage_gives_503(client, issue_id, monkeypatch):
-    monkeypatch.setattr(app.state, "llm", None)
+def test_without_an_llm_key_triage_gives_503(client, issue_id, app_state):
+    app_state("llm", None)
 
     response = client.post(f"/issues/{issue_id}/triage-runs")
 

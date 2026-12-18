@@ -1,12 +1,18 @@
-"""Turns a finished triage into proposed actions. Drafting only: nothing here talks to GitHub."""
+"""Proposed actions: drafting them, and the approval gate.
+
+pending -> approved | rejected, approved -> executing -> succeeded | failed. There is no move from
+pending to executing, so nothing can be carried out without a recorded approval.
+"""
 
 import logging
+from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from triage_agent.agent.result import TriageResult
-from triage_agent.models import ProposedAction
+from triage_agent.models import AuditEvent, ProposedAction
+from triage_agent.services.runs import InvalidTransition, now
 
 logger = logging.getLogger(__name__)
 
@@ -43,3 +49,80 @@ def list_actions(session: Session, status: str | None = None, run_id: int | None
     if run_id is not None:
         query = query.where(ProposedAction.run_id == run_id)
     return list(session.scalars(query))
+
+
+ALLOWED_MOVES = {
+    "pending": {"approved", "rejected"},
+    "approved": {"executing"},
+    "executing": {"succeeded", "failed"},
+    "rejected": set(),
+    "succeeded": set(),
+    "failed": set(),
+}
+
+
+class ActionNotFound(Exception):
+    pass
+
+
+def decide_action(
+    session: Session, action_id: int, approve: bool, approver: str, note: str | None = None
+) -> ProposedAction:
+    """Approve or reject a pending action, record who did it, and commit."""
+    action = session.get(ProposedAction, action_id)
+    if action is None:
+        raise ActionNotFound(f"proposed action {action_id} not found")
+    move_action(
+        session,
+        action,
+        "approved" if approve else "rejected",
+        actor=approver,
+        details={"note": note} if note else {},
+        decided_by=approver,
+        decided_at=now(),
+    )
+    session.commit()
+    return action
+
+
+def move_action(
+    session: Session,
+    action: ProposedAction,
+    new_status: str,
+    actor: str,
+    details: dict[str, Any] | None = None,
+    **changes,
+) -> None:
+    """Change an action's status with its audit event, in one transaction. Doesn't commit."""
+    old_status = action.status
+    if new_status not in ALLOWED_MOVES[old_status]:
+        raise InvalidTransition(f"action {action.id} is {old_status}, so it cannot be {new_status}")
+    result = session.execute(
+        update(ProposedAction)
+        .where(ProposedAction.id == action.id, ProposedAction.status == old_status)
+        .values(status=new_status, **changes)
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:  # Someone else decided first.
+        raise InvalidTransition(f"action {action.id} is no longer {old_status}")
+    session.add(
+        AuditEvent(
+            run_id=action.run_id,
+            action_id=action.id,
+            actor=actor,
+            event_type="action_status_changed",
+            old_status=old_status,
+            new_status=new_status,
+            details=details or {},
+        )
+    )
+    session.refresh(action)
+    logger.info("action %s %s -> %s by %s", action.id, old_status, new_status, actor)
+
+
+def list_audit_events(session: Session, run_id: int) -> list[AuditEvent]:
+    return list(
+        session.scalars(
+            select(AuditEvent).where(AuditEvent.run_id == run_id).order_by(AuditEvent.id)
+        )
+    )

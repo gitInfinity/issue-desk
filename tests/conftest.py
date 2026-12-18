@@ -5,7 +5,7 @@ import os
 SERVER = "postgresql+psycopg://triage:local-only@127.0.0.1:5433"
 os.environ["LOG_LEVEL"] = "INFO"
 os.environ["DATABASE_URL"] = f"{SERVER}/triage_test"
-for name in ("GITHUB_TOKEN", "OPENROUTER_API_KEY", "LLM_MODEL"):
+for name in ("GITHUB_TOKEN", "OPENROUTER_API_KEY", "LLM_MODEL", "APPROVAL_KEY", "APPROVER_NAME"):
     os.environ.pop(name, None)  # Tests never use real keys or a model you chose.
 
 import pytest  # noqa: E402
@@ -55,3 +55,21 @@ def session(db):
     """An ORM session on the test's connection, for testing services directly."""
     with Session(db, join_transaction_mode="create_savepoint") as session:
         yield session
+
+
+@pytest.fixture
+def app_state():
+    """Change app.state values for one test, then put the old ones back.
+
+    Not monkeypatch.setattr: app.state keeps its values outside __dict__, so pytest would
+    delete them afterwards instead of restoring them.
+    """
+    saved = {}
+
+    def set_value(name, value):
+        saved.setdefault(name, getattr(app.state, name))
+        setattr(app.state, name, value)
+
+    yield set_value
+    for name, value in saved.items():
+        setattr(app.state, name, value)

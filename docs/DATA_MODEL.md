@@ -69,6 +69,16 @@ There is no path from `pending` to `executing`, so unapproved work cannot run.
   whose shape varies. Anything we filter on or constrain gets a column.
 - **A failed action is final.** Retrying means a new proposal and a new approval.
 
+## Enforced by the database
+
+- `audit_events` rows can't be updated or deleted: a trigger refuses it.
+- A proposed action's `payload` can't change once drafted: a trigger refuses it.
+- An action that isn't `pending` must record who decided and when.
+
+Who may approve (v1): anyone holding the single `APPROVAL_KEY` from `.env`, recorded under
+`APPROVER_NAME`. One shared key can't tell people apart; the grown-up version gives each person
+their own login.
+
 ## Open question
 
 If the app crashes while an action is `executing`, we won't know whether GitHub received it. Retrying

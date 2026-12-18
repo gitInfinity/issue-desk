@@ -6,9 +6,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, TimeoutError
 
-from triage_agent.api.dependencies import LLMNotConfigured
+from triage_agent.api.dependencies import ApprovalsNotConfigured, LLMNotConfigured
 from triage_agent.clients.github import GitHubError, GitHubRateLimited, NotFoundOnGitHub
 from triage_agent.schemas.error import ErrorResponse
+from triage_agent.services.runs import InvalidTransition
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +43,15 @@ def llm_not_configured(request: Request, error: Exception) -> JSONResponse:
     return error_response(503, "Triage needs an LLM: set OPENROUTER_API_KEY in .env and restart.")
 
 
+def approvals_not_configured(request: Request, error: Exception) -> JSONResponse:
+    return error_response(503, "Approvals are switched off: set APPROVAL_KEY in .env and restart.")
+
+
+def invalid_transition(request: Request, error: Exception) -> JSONResponse:
+    """409 Conflict: the request was fine, but the thing has already moved on."""
+    return error_response(409, str(error))
+
+
 def unexpected_error(request: Request, error: Exception) -> JSONResponse:
     """A bug. Not logged here, because Uvicorn already logs the full traceback."""
     return error_response(500, "Internal server error.")
@@ -55,4 +65,6 @@ def add_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(GitHubRateLimited, github_rate_limited)
     app.add_exception_handler(GitHubError, github_failed)
     app.add_exception_handler(LLMNotConfigured, llm_not_configured)
+    app.add_exception_handler(ApprovalsNotConfigured, approvals_not_configured)
+    app.add_exception_handler(InvalidTransition, invalid_transition)
     app.add_exception_handler(Exception, unexpected_error)

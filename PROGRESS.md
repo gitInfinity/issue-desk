@@ -41,10 +41,11 @@
 
 **Milestone 7: approval gate** (started)
 - [x] `proposed_actions` table; a completed run drafts pending actions in the same transaction; `GET /proposed-actions`
+- [x] Approve and reject with `X-Approval-Key`; every run and action status change saved with an `audit_events` row in the same transaction; database triggers make audit rows insert-only and payloads frozen
 
 ## Next
 
-Approve and reject endpoints with an audit trail, carrying out approved actions on the sandbox repo,
+Carrying out approved actions on the sandbox repo,
 the audit view, tests around the LLM boundary (including a real free model), optional eval script.
 
 Logs are added in every increment, not as a separate step. See Logging in the spec.

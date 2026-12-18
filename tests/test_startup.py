@@ -58,3 +58,10 @@ def test_server_starts_even_if_the_database_is_down(monkeypatch, caplog):
     with TestClient(main.app) as client:
         assert client.get("/health").status_code == 200
     assert "startup cleanup skipped" in caplog.text
+
+
+def test_app_state_is_restored_after_tests_change_it(app_state):
+    # Guards the app_state fixture itself: these values must survive other tests.
+    assert main.app.state.approval_key is None
+    assert main.app.state.llm is None
+    assert main.app.state.approver_name == "maintainer"

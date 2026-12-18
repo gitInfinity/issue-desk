@@ -29,3 +29,9 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr | None = None
     # Must support tool calling. Free models change often: check openrouter.ai/models.
     llm_model: str = "z-ai/glm-5.3:free"
+
+    # Needed to approve or reject actions. Send it in the X-Approval-Key header. Without it,
+    # nobody can approve, so nothing can ever change on GitHub.
+    approval_key: SecretStr | None = None
+    # Recorded as who decided. With one shared key, everyone who has it is this one person.
+    approver_name: str = "maintainer"
