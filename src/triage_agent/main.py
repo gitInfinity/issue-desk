@@ -11,10 +11,12 @@ from sqlalchemy.orm import Session
 from triage_agent.api import actions, health, repositories, triage_runs
 from triage_agent.api.errors import add_error_handlers
 from triage_agent.clients.github import GitHubClient
+from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.clients.llm import LLMClient
 from triage_agent.core.config import Settings
 from triage_agent.core.logging_config import log_requests, setup_logging
 from triage_agent.db.engine import create_db_engine
+from triage_agent.services.actions import fail_interrupted_actions
 from triage_agent.services.runs import fail_abandoned_runs
 
 settings = Settings()
@@ -29,11 +31,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         with Session(app.state.engine) as session:
             fail_abandoned_runs(session)
+            fail_interrupted_actions(session)
     except OperationalError:
         # Start anyway: /ready reports the problem, and the cleanup runs at the next start.
         logger.error("startup cleanup skipped: database unavailable")
     yield
     app.state.github.close()
+    if app.state.writer is not None:
+        app.state.writer.close()
     app.state.engine.dispose()
     logger.info("shut down cleanly")
 
@@ -47,6 +52,11 @@ app.state.llm = (
     LLMClient(api_key=settings.openrouter_api_key.get_secret_value(), model=settings.llm_model)
     if settings.openrouter_api_key
     else None  # The app still starts; only triage needs a key.
+)
+app.state.writer = (
+    GitHubWriter(settings.sandbox_github_token.get_secret_value(), settings.sandbox_repository)
+    if settings.sandbox_github_token and settings.sandbox_repository
+    else None  # Nothing on GitHub can be changed.
 )
 app.state.approval_key = settings.approval_key
 app.state.approver_name = settings.approver_name

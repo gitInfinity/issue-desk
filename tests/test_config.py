@@ -69,3 +69,18 @@ def test_llm_key_is_optional_and_hidden_and_model_has_a_default(monkeypatch):
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-example")
     assert "sk-or-example" not in repr(Settings(_env_file=None))
+
+
+@pytest.mark.parametrize("only", ["SANDBOX_REPOSITORY", "SANDBOX_GITHUB_TOKEN"])
+def test_sandbox_settings_must_be_set_together(monkeypatch, only):
+    monkeypatch.setenv(only, "acme/taskpad")
+
+    with pytest.raises(ValidationError, match="set both SANDBOX_REPOSITORY"):
+        Settings(_env_file=None)
+
+
+def test_sandbox_token_is_hidden_when_printed(monkeypatch):
+    monkeypatch.setenv("SANDBOX_REPOSITORY", "acme/taskpad")
+    monkeypatch.setenv("SANDBOX_GITHUB_TOKEN", "write-token-example")
+
+    assert "write-token-example" not in repr(Settings(_env_file=None))

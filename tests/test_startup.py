@@ -39,13 +39,14 @@ def test_unfinished_runs_are_failed_and_finished_ones_are_left_alone(session, db
 def test_server_start_cleans_up_and_stop_closes_connections(monkeypatch):
     events = []
     monkeypatch.setattr(main, "fail_abandoned_runs", lambda session: events.append("cleanup"))
+    monkeypatch.setattr(main, "fail_interrupted_actions", lambda session: events.append("actions"))
     monkeypatch.setattr(main.app.state.github, "close", lambda: events.append("github closed"))
 
     with TestClient(main.app) as client:
-        assert events == ["cleanup"]
+        assert events == ["cleanup", "actions"]
         assert client.get("/health").status_code == 200
 
-    assert events == ["cleanup", "github closed"]
+    assert events == ["cleanup", "actions", "github closed"]
 
 
 def test_server_starts_even_if_the_database_is_down(monkeypatch, caplog):

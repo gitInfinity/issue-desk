@@ -1,0 +1,188 @@
+from datetime import UTC, datetime
+
+import httpx2
+import pytest
+from pydantic import SecretStr
+from sqlalchemy import insert, select, update
+
+from triage_agent.clients.github_writer import GitHubWriter
+from triage_agent.models import AuditEvent, Issue, ProposedAction, Repository, TriageRun
+from triage_agent.services.actions import fail_interrupted_actions
+
+pytestmark = pytest.mark.integration
+
+KEY = {"X-Approval-Key": "test-key"}
+
+
+@pytest.fixture
+def github(app_state, db):
+    """The real writer with a fake GitHub behind it. Set .answer to change what GitHub says."""
+
+    class FakeGitHub:
+        answer = httpx2.Response(200, content=b"[]")
+
+        def __init__(self):
+            self.requests = []
+            self.status_during_call = None
+
+        def respond(self, request):
+            self.requests.append(request)
+            self.status_during_call = db.execute(select(ProposedAction.status)).scalar_one()
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return self.answer
+
+    fake = FakeGitHub()
+    transport = httpx2.MockTransport(lambda r: fake.respond(r))
+    app_state("writer", GitHubWriter("write-token-example", "acme/taskpad", transport))
+    app_state("approval_key", SecretStr("test-key"))
+    return fake
+
+
+@pytest.fixture
+def add_action(db):
+    def add(**changes):
+        values = {
+            "name": "taskpad",
+            "actions_allowed": True,
+            "action_type": "add_labels",
+            "payload": {"labels": ["bug"]},
+            "status": "approved",
+        } | changes
+        repository_id = db.execute(
+            insert(Repository)
+            .values(owner="acme", name=values["name"], actions_allowed=values["actions_allowed"])
+            .returning(Repository.id)
+        ).scalar_one()
+        issue_id = db.execute(
+            insert(Issue)
+            .values(
+                repository_id=repository_id,
+                number=4,
+                title="t",
+                state="open",
+                github_updated_at=datetime(2026, 12, 1, tzinfo=UTC),
+            )
+            .returning(Issue.id)
+        ).scalar_one()
+        run_id = db.execute(
+            insert(TriageRun)
+            .values(issue_id=issue_id, issue_title="t", status="completed", category="bug")
+            .returning(TriageRun.id)
+        ).scalar_one()
+        decided = values["status"] != "pending"
+        return db.execute(
+            insert(ProposedAction)
+            .values(
+                run_id=run_id,
+                action_type=values["action_type"],
+                payload=values["payload"],
+                status=values["status"],
+                decided_by="maintainer" if decided else None,
+                decided_at=datetime.now(UTC) if decided else None,
+            )
+            .returning(ProposedAction.id)
+        ).scalar_one()
+
+    return add
+
+
+def status(db):
+    return db.execute(select(ProposedAction.status)).scalar_one()
+
+
+def moves(db):
+    query = select(AuditEvent.old_status, AuditEvent.new_status).order_by(AuditEvent.id)
+    return db.execute(query).all()
+
+
+def test_approved_labels_are_added_and_every_move_is_audited(client, db, github, add_action):
+    response = client.post(f"/proposed-actions/{add_action()}/execute", headers=KEY)
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "succeeded"
+    assert response.json()["result_url"] == "https://github.com/acme/taskpad/issues/4"
+    assert len(github.requests) == 1
+    assert github.status_during_call == "executing"  # Saved before GitHub was called.
+    assert moves(db) == [("approved", "executing"), ("executing", "succeeded")]
+
+
+@pytest.mark.parametrize("now", ["pending", "rejected", "executing", "succeeded", "failed"])
+def test_only_approved_actions_reach_github(client, db, github, add_action, now):
+    response = client.post(f"/proposed-actions/{add_action(status=now)}/execute", headers=KEY)
+
+    assert response.status_code == 409
+    assert github.requests == []
+    assert status(db) == now
+
+
+@pytest.mark.parametrize("changes", [{"actions_allowed": False}, {"name": "other"}])
+def test_other_repositories_are_never_changed(client, db, github, add_action, changes):
+    response = client.post(f"/proposed-actions/{add_action(**changes)}/execute", headers=KEY)
+
+    assert response.status_code == 403
+    assert github.requests == []
+    assert status(db) == "approved"
+
+
+def test_unsupported_action_stays_approved(client, db, github, add_action):
+    action_id = add_action(action_type="post_reply", payload={"body": "Thanks!"})
+
+    response = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert response.status_code == 501
+    assert github.requests == []
+    assert status(db) == "approved"
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (httpx2.Response(403), "refused"),
+        (httpx2.ReadTimeout("slow"), "may have made the change"),
+    ],
+)
+def test_github_failure_is_final_and_explained(client, db, github, add_action, answer, reason):
+    github.answer = answer
+    action_id = add_action()
+
+    action = client.post(f"/proposed-actions/{action_id}/execute", headers=KEY).json()
+
+    assert action["status"] == "failed"
+    assert reason in action["error"]
+    assert client.post(f"/proposed-actions/{action_id}/execute", headers=KEY).status_code == 409
+    assert len(github.requests) == 1
+
+
+def test_a_bug_closes_the_action_and_surfaces(client, db, github, add_action):
+    github.answer = RuntimeError("bug")
+
+    with pytest.raises(RuntimeError, match="bug"):
+        client.post(f"/proposed-actions/{add_action()}/execute", headers=KEY)
+    assert status(db) == "failed"
+
+
+def test_executing_needs_the_approval_key(client, github, add_action):
+    assert client.post(f"/proposed-actions/{add_action()}/execute").status_code == 401
+    assert github.requests == []
+
+
+def test_without_a_sandbox_nothing_can_be_executed(client, db, github, add_action, app_state):
+    app_state("writer", None)
+
+    response = client.post(f"/proposed-actions/{add_action()}/execute", headers=KEY)
+
+    assert response.status_code == 503
+    assert "SANDBOX_REPOSITORY" in response.json()["detail"]
+    assert status(db) == "approved"
+
+
+def test_interrupted_action_is_failed_at_startup_not_retried(session, db, add_action):
+    add_action(status="executing")
+
+    assert fail_interrupted_actions(session) == 1
+
+    assert status(db) == "failed"
+    assert "check the issue on GitHub" in db.execute(select(ProposedAction.error)).scalar_one()
+    db.execute(update(ProposedAction).values(error=None))
+    assert fail_interrupted_actions(session) == 0

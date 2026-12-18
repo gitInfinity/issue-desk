@@ -5,7 +5,15 @@ import os
 SERVER = "postgresql+psycopg://triage:local-only@127.0.0.1:5433"
 os.environ["LOG_LEVEL"] = "INFO"
 os.environ["DATABASE_URL"] = f"{SERVER}/triage_test"
-for name in ("GITHUB_TOKEN", "OPENROUTER_API_KEY", "LLM_MODEL", "APPROVAL_KEY", "APPROVER_NAME"):
+for name in (
+    "GITHUB_TOKEN",
+    "OPENROUTER_API_KEY",
+    "LLM_MODEL",
+    "APPROVAL_KEY",
+    "APPROVER_NAME",
+    "SANDBOX_REPOSITORY",
+    "SANDBOX_GITHUB_TOKEN",
+):
     os.environ.pop(name, None)  # Tests never use real keys or a model you chose.
 
 import pytest  # noqa: E402

@@ -42,6 +42,9 @@
 **Milestone 7: approval gate** (started)
 - [x] `proposed_actions` table; a completed run drafts pending actions in the same transaction; `GET /proposed-actions`
 - [x] Approve and reject with `X-Approval-Key`; every run and action status change saved with an `audit_events` row in the same transaction; database triggers make audit rows insert-only and payloads frozen
+- [x] `POST /proposed-actions/{id}/execute` adds approved labels, on the sandbox repository only (not yet tried on real GitHub)
+- [ ] Post an approved reply
+- [ ] Open a pull request with an approved fix plan
 
 ## Next
 
@@ -52,6 +55,5 @@ Logs are added in every increment, not as a separate step. See Logging in the sp
 
 ## Open questions
 
-- If the app crashes while an action is `executing`, how do we find out whether GitHub received it?
 - Which free model calls tools reliably enough? Default is `z-ai/glm-5.3:free` (supports tools as of
   2026-12-19); not yet tried with a real key.

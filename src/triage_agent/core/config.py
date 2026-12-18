@@ -1,9 +1,9 @@
 """Everything that can differ between environments, read once at startup."""
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -35,3 +35,13 @@ class Settings(BaseSettings):
     approval_key: SecretStr | None = None
     # Recorded as who decided. With one shared key, everyone who has it is this one person.
     approver_name: str = "maintainer"
+
+    # The only repository approved actions may change, and a token that can write to it alone.
+    sandbox_repository: str | None = None
+    sandbox_github_token: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def sandbox_needs_both(self) -> Self:
+        if bool(self.sandbox_repository) != bool(self.sandbox_github_token):
+            raise ValueError("set both SANDBOX_REPOSITORY and SANDBOX_GITHUB_TOKEN, or neither")
+        return self

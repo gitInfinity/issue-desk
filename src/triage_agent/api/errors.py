@@ -6,9 +6,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, TimeoutError
 
-from triage_agent.api.dependencies import ApprovalsNotConfigured, LLMNotConfigured
+from triage_agent.api.dependencies import (
+    ApprovalsNotConfigured,
+    LLMNotConfigured,
+    SandboxNotConfigured,
+)
 from triage_agent.clients.github import GitHubError, GitHubRateLimited, NotFoundOnGitHub
 from triage_agent.schemas.error import ErrorResponse
+from triage_agent.services.actions import ActionNotAllowed, ActionNotSupported
 from triage_agent.services.runs import InvalidTransition
 
 logger = logging.getLogger(__name__)
@@ -47,6 +52,22 @@ def approvals_not_configured(request: Request, error: Exception) -> JSONResponse
     return error_response(503, "Approvals are switched off: set APPROVAL_KEY in .env and restart.")
 
 
+def sandbox_not_configured(request: Request, error: Exception) -> JSONResponse:
+    return error_response(
+        503,
+        "Carrying out actions is switched off: set SANDBOX_REPOSITORY and SANDBOX_GITHUB_TOKEN "
+        "in .env and restart.",
+    )
+
+
+def action_not_allowed(request: Request, error: Exception) -> JSONResponse:
+    return error_response(403, str(error))
+
+
+def action_not_supported(request: Request, error: Exception) -> JSONResponse:
+    return error_response(501, str(error))
+
+
 def invalid_transition(request: Request, error: Exception) -> JSONResponse:
     """409 Conflict: the request was fine, but the thing has already moved on."""
     return error_response(409, str(error))
@@ -66,5 +87,8 @@ def add_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(GitHubError, github_failed)
     app.add_exception_handler(LLMNotConfigured, llm_not_configured)
     app.add_exception_handler(ApprovalsNotConfigured, approvals_not_configured)
+    app.add_exception_handler(SandboxNotConfigured, sandbox_not_configured)
+    app.add_exception_handler(ActionNotAllowed, action_not_allowed)
+    app.add_exception_handler(ActionNotSupported, action_not_supported)
     app.add_exception_handler(InvalidTransition, invalid_transition)
     app.add_exception_handler(Exception, unexpected_error)

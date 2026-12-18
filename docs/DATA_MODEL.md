@@ -79,7 +79,8 @@ Who may approve (v1): anyone holding the single `APPROVAL_KEY` from `.env`, reco
 `APPROVER_NAME`. One shared key can't tell people apart; the grown-up version gives each person
 their own login.
 
-## Open question
+## If the app stops while an action is `executing`
 
-If the app crashes while an action is `executing`, we won't know whether GitHub received it. Retrying
-blindly could post a reply twice. We'll settle this when we build the approval gate.
+We can't know whether GitHub received the change, so we never retry it. At the next start the action
+becomes `failed`, with a note to check the issue on GitHub. Timeouts and GitHub `5xx` answers are
+treated the same way. Trying again takes a new proposal and a new approval.

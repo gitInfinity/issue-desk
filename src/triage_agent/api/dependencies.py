@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from triage_agent.clients.git import update_checkout
 from triage_agent.clients.github import GitHubClient
+from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.clients.llm import LLMClient
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,10 @@ class LLMNotConfigured(Exception):
 
 
 class ApprovalsNotConfigured(Exception):
+    pass
+
+
+class SandboxNotConfigured(Exception):
     pass
 
 
@@ -37,6 +42,12 @@ def get_llm(request: Request) -> LLMClient:
     if request.app.state.llm is None:
         raise LLMNotConfigured()
     return request.app.state.llm
+
+
+def get_writer(request: Request) -> GitHubWriter:
+    if request.app.state.writer is None:
+        raise SandboxNotConfigured()
+    return request.app.state.writer
 
 
 def get_checkout_updater(request: Request):

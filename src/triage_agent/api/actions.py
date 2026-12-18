@@ -3,11 +3,17 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.orm import Session
 
-from triage_agent.api.dependencies import get_session, require_approver
+from triage_agent.api.dependencies import get_session, get_writer, require_approver
+from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.schemas.action import DecisionRequest
 from triage_agent.schemas.error import ErrorResponse
 from triage_agent.schemas.triage_run import ProposedActionResponse
-from triage_agent.services.actions import ActionNotFound, decide_action, list_actions
+from triage_agent.services.actions import (
+    ActionNotFound,
+    decide_action,
+    execute_action,
+    list_actions,
+)
 
 router = APIRouter(tags=["proposed actions"], responses={503: {"model": ErrorResponse}})
 
@@ -47,6 +53,27 @@ def reject(
 ) -> ProposedActionResponse:
     """Reject the action. It can never be carried out."""
     return decide(session, action_id, False, approver, decision)
+
+
+@router.post(
+    "/proposed-actions/{action_id}/execute",
+    responses=DECISION_ERRORS | {403: {"model": ErrorResponse}, 501: {"model": ErrorResponse}},
+)
+def execute(
+    session: Annotated[Session, Depends(get_session)],
+    approver: Annotated[str, Depends(require_approver)],
+    writer: Annotated[GitHubWriter, Depends(get_writer)],
+    action_id: Annotated[int, Path(gt=0)],
+) -> ProposedActionResponse:
+    """Carry out an approved action on the sandbox repository. This changes GitHub.
+
+    If GitHub fails, the action is returned with status "failed" and the reason in "error".
+    """
+    try:
+        action = execute_action(session, action_id, writer, approver)
+    except ActionNotFound as error:
+        raise HTTPException(status_code=404, detail="Proposed action not found.") from error
+    return ProposedActionResponse.model_validate(action)
 
 
 def decide(session, action_id, approve, approver, decision) -> ProposedActionResponse:

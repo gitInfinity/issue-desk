@@ -11,7 +11,9 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from triage_agent.agent.result import TriageResult
-from triage_agent.models import AuditEvent, ProposedAction
+from triage_agent.clients.github import GitHubError
+from triage_agent.clients.github_writer import GitHubWriter
+from triage_agent.models import AuditEvent, Issue, ProposedAction, Repository, TriageRun
 from triage_agent.services.runs import InvalidTransition, now
 
 logger = logging.getLogger(__name__)
@@ -65,6 +67,14 @@ class ActionNotFound(Exception):
     pass
 
 
+class ActionNotAllowed(Exception):
+    """The repository isn't one we may change."""
+
+
+class ActionNotSupported(Exception):
+    """We can draft this type of action, but not carry it out yet."""
+
+
 def decide_action(
     session: Session, action_id: int, approve: bool, approver: str, note: str | None = None
 ) -> ProposedAction:
@@ -83,6 +93,64 @@ def decide_action(
     )
     session.commit()
     return action
+
+
+def execute_action(
+    session: Session, action_id: int, writer: GitHubWriter, actor: str
+) -> ProposedAction:
+    """Carry out one approved action on GitHub. Returns it as succeeded or failed."""
+    action = session.get(ProposedAction, action_id)
+    if action is None:
+        raise ActionNotFound(f"proposed action {action_id} not found")
+    if action.action_type != "add_labels":
+        raise ActionNotSupported(f"carrying out {action.action_type} is not built yet")
+    run = session.get_one(TriageRun, action.run_id)
+    issue = session.get_one(Issue, run.issue_id)
+    repository = session.get_one(Repository, issue.repository_id)
+    full_name = f"{repository.owner}/{repository.name}"
+    # Two independent locks: the repository's own switch, and the one sandbox in our settings.
+    if not repository.actions_allowed or full_name.lower() != writer.repository.lower():
+        raise ActionNotAllowed(f"changes to {full_name} are not allowed")
+    issue_number, labels = issue.number, action.payload["labels"]
+
+    # Saved before calling GitHub, so a second request can't send it again, and a crash leaves
+    # a trace. It also means no transaction is open while we wait.
+    move_action(session, action, "executing", actor=actor)
+    session.commit()
+    try:
+        url = writer.add_labels(issue_number, labels)
+    except Exception as error:
+        move_action(session, action, "failed", actor="system", error=str(error)[:1_000])
+        session.commit()
+        if not isinstance(error, GitHubError):
+            raise  # A bug in our code.
+        return action
+    move_action(session, action, "succeeded", actor="system", result_url=url)
+    session.commit()
+    return action
+
+
+def fail_interrupted_actions(session: Session) -> int:
+    """Close actions left executing when the app stopped. Call once, at startup.
+
+    Never retried: GitHub may already have made the change, so a person has to look. Like
+    fail_abandoned_runs, this assumes one copy of the app.
+    """
+    actions = session.scalars(
+        select(ProposedAction).where(ProposedAction.status == "executing")
+    ).all()
+    for action in actions:
+        move_action(
+            session,
+            action,
+            "failed",
+            actor="system",
+            error="interrupted: it may have happened, so check the issue on GitHub",
+        )
+    session.commit()
+    if actions:
+        logger.warning("marked %s interrupted actions as failed", len(actions))
+    return len(actions)
 
 
 def move_action(
