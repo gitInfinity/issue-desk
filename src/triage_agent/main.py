@@ -56,6 +56,7 @@ app.state.llm = (
     if settings.openrouter_api_key
     else None  # The app still starts; only triage needs a key.
 )
+app.state.worker = None  # lifespan creates it when the server starts.
 app.state.max_llm_calls = settings.max_llm_calls
 app.state.writer = (
     GitHubWriter(settings.sandbox_github_token.get_secret_value(), settings.sandbox_repository)
