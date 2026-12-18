@@ -13,6 +13,7 @@ from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMError, LLMReply, ToolCall
 from triage_agent.main import app
 from triage_agent.models import Issue, Repository
+from triage_agent.services.triage import triage_issue
 
 pytestmark = pytest.mark.integration
 
@@ -267,3 +268,23 @@ def test_logs_never_contain_issue_text_or_answers(client, fakes, issue_id, read_
     everything = "\n".join(read_logs())
     for private in ("Tasks due today", ANSWER["reply"], ANSWER["reasoning"], ANSWER["fix_plan"]):
         assert private not in everything
+
+
+def test_no_transaction_is_open_while_waiting_for_git_or_the_llm(session, fakes, issue_id):
+    open_during = {}
+
+    class WatchingLLM(FakeLLM):
+        def complete(self, messages, tools):
+            open_during["llm"] = session.in_transaction()
+            return super().complete(messages, tools)
+
+    def update_checkout(owner, name):
+        open_during["git"] = session.in_transaction()
+        return fakes.update_checkout(owner, name)
+
+    llm = WatchingLLM(calls(("submit_triage", json.dumps(ANSWER))))
+    issue = session.get(Issue, issue_id)
+
+    triage_issue(session, issue, github=None, llm=llm, update_checkout=update_checkout)
+
+    assert open_during == {"git": False, "llm": False}

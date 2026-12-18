@@ -42,8 +42,11 @@ def triage_issue(
     issue_number = issue.number
     earlier = earlier_issues(session, issue)
     run = create_run(session, issue)
+    # Read before the commit: afterwards SQLAlchemy reloads fields on first use, which would open
+    # a transaction and keep it open while we wait. The title and text are the run's snapshot.
+    run_id, title, body = run.id, run.issue_title, run.issue_body
     session.commit()
-    with log_work(f"run={run.id}"):
+    with log_work(f"run={run_id}"):
         try:
             checkout = update_checkout(owner, name)
             start_run(session, run, commit_sha=checkout.commit_sha, model=llm.model)
@@ -52,13 +55,13 @@ def triage_issue(
                 llm,
                 ToolBox(github=github, owner=owner, name=name, checkout=checkout.path),
                 repository=f"{owner}/{name}",
-                title=run.issue_title,  # The snapshot: exactly what this run saw.
-                body=run.issue_body,
+                title=title,
+                body=body,
                 other_issues=earlier,
-                record=step_recorder(session, run.id),
+                record=step_recorder(session, run_id),
             )
             # One transaction: a completed run always has its drafts, and drafts never exist alone.
-            draft_actions(session, run.id, issue_number, run.issue_title, result)
+            draft_actions(session, run_id, issue_number, title, result)
             complete_run(session, run, result)
             session.commit()
         except Exception as error:
