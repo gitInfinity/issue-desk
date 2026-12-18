@@ -38,6 +38,10 @@ class NotFoundOnGitHub(GitHubError):
     """It doesn't exist, or it's private and we can't see it."""
 
 
+class RepositoryNotPublic(GitHubError):
+    """Its text must not go to a free LLM, which may keep what we send."""
+
+
 class IssueNotFound(NotFoundOnGitHub):
     pass
 
@@ -151,6 +155,17 @@ class GitHubClient:
 
     def close(self) -> None:
         self._http.close()
+
+    def require_public(self, owner: str, name: str) -> None:
+        """Raise unless GitHub clearly says that everyone can see this repository."""
+        check_repository(owner, name)
+        response = self._get(f"/repos/{owner}/{name}")
+        if response.status_code == 404:
+            raise NotFoundOnGitHub(f"{owner}/{name} does not exist or is private")
+        with reading_answer("a repository"):
+            private = response.json()["private"]
+        if private is not False:
+            raise RepositoryNotPublic(f"{owner}/{name} is not public, so it can't be triaged")
 
     def get_issue(self, owner: str, name: str, number: int) -> GitHubIssue:
         check_repository(owner, name)

@@ -4,12 +4,14 @@ import json
 import threading
 from datetime import UTC, datetime
 
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import insert, select, text
 
-from triage_agent.api.dependencies import get_checkout_updater
+from triage_agent.api.dependencies import get_checkout_updater, get_github
 from triage_agent.clients.git import Checkout
+from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.llm import LLMReply, ToolCall
 from triage_agent.core.logging_config import request_id
 from triage_agent.main import app
@@ -90,6 +92,9 @@ def issue_ids(migrated_database, monkeypatch, app_state, tmp_path):
     monkeypatch.setitem(
         app.dependency_overrides, get_checkout_updater, lambda: lambda owner, name: checkout
     )
+    public = httpx2.MockTransport(lambda r: httpx2.Response(200, json={"private": False}))
+    github = GitHubClient(token=None, transport=public)
+    monkeypatch.setitem(app.dependency_overrides, get_github, lambda: github)
     with app.state.engine.begin() as db:
         repository_id = db.execute(
             insert(Repository).values(owner="a", name="b").returning(Repository.id)

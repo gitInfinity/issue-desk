@@ -53,6 +53,7 @@
 - [x] Malformed or hostile LLM output can't break a run: bad JSON, characters Postgres can't store, invented tools or issue numbers, endless tool calls
 - [x] `sandbox/`: the taskpad practice project with a planned bug, the five example issues, and `uv run pytest -m live` to try them with a real free model (not yet run: needs a key)
 - [x] Triage runs in the background, one at a time: `POST` answers `202` at once, one unfinished run per issue, and stopping the app closes its runs
+- [x] Every run first checks that the repository is public; otherwise nothing is sent to the LLM
 
 **Milestone 8: eval** (built, not yet run with a real LLM)
 - [x] `uv run python -m triage_agent.evaluate`: 40 labeled `httpx` issues, labels hidden from the model, continues after the daily limit

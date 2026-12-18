@@ -97,8 +97,15 @@ def fakes(monkeypatch, tmp_path):
     class Fakes:
         llm = FakeLLM(calls(("submit_triage", json.dumps(ANSWER))))
         checkout_error = None
+        repository = httpx2.Response(200, json={"private": False})
+        checkouts = 0
+
+        def github(self, request):
+            is_repository = request.url.path == "/repos/acme/taskpad"
+            return self.repository if is_repository else httpx2.Response(500)
 
         def update_checkout(self, owner, name):
+            self.checkouts += 1
             if self.checkout_error:
                 raise self.checkout_error
             return Checkout(path=repo, commit_sha="c0ffee" * 6 + "abcd")
@@ -108,7 +115,7 @@ def fakes(monkeypatch, tmp_path):
     monkeypatch.setitem(app.dependency_overrides, get_worker, lambda: f.worker)
     github = GitHubClient(
         token=None,
-        transport=httpx2.MockTransport(lambda r: httpx2.Response(500)),
+        transport=httpx2.MockTransport(lambda r: f.github(r)),
         sleep=lambda s: None,
     )
     monkeypatch.setitem(app.dependency_overrides, get_llm, lambda: f.llm)
@@ -307,6 +314,10 @@ def test_no_transaction_is_open_while_waiting_for_git_or_the_llm(session, fakes,
             open_during["llm"] = session.in_transaction()
             return super().complete(messages, tools)
 
+    class WatchingGitHub:
+        def require_public(self, owner, name):
+            open_during["github"] = session.in_transaction()
+
     def update_checkout(owner, name):
         open_during["git"] = session.in_transaction()
         return fakes.update_checkout(owner, name)
@@ -314,9 +325,9 @@ def test_no_transaction_is_open_while_waiting_for_git_or_the_llm(session, fakes,
     llm = WatchingLLM(calls(("submit_triage", json.dumps(ANSWER))))
     run = queue_run(session, session.get(Issue, issue_id))
 
-    perform_run(session, run.id, github=None, llm=llm, update_checkout=update_checkout)
+    perform_run(session, run.id, github=WatchingGitHub(), llm=llm, update_checkout=update_checkout)
 
-    assert open_during == {"git": False, "llm": False}
+    assert open_during == {"github": False, "git": False, "llm": False}
 
 
 def test_run_stops_at_the_configured_number_of_llm_calls(client, fakes, issue_id, app_state):
@@ -399,3 +410,25 @@ def test_same_issue_cannot_be_triaged_twice_at_once(client, fakes, issue_id):
     assert len(fakes.worker.jobs) == 1
     fakes.worker.run_all()
     assert triage(client, fakes, issue_id)["id"] != first["id"]  # Afterwards it is fine again.
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (httpx2.Response(200, json={"private": True}), "acme/taskpad is not public"),
+        (httpx2.Response(404), "does not exist or is private"),
+        (httpx2.Response(200, json={}), "an answer we could not read"),
+        (httpx2.Response(500), "GitHub answered 500"),
+    ],
+)
+def test_nothing_reaches_the_llm_unless_the_repository_is_public(
+    client, fakes, issue_id, answer, reason
+):
+    """Free models may keep what we send them, so when in doubt, send nothing."""
+    fakes.repository = answer
+
+    run = triage(client, fakes, issue_id)
+
+    assert run["status"] == "failed"
+    assert reason in run["error"]
+    assert (fakes.llm.conversations, fakes.checkouts) == ([], 0)

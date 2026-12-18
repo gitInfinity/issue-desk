@@ -71,6 +71,7 @@ def perform_run(
     with log_work(f"run={run_id}"):
         try:
             check_stopping()
+            github.require_public(owner, name)  # Every time: it may have become private.
             checkout = update_checkout(owner, name)
             start_run(session, run, commit_sha=checkout.commit_sha, model=llm.model)
             session.commit()

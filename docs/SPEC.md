@@ -73,7 +73,8 @@ These issues belong to the sandbox repo, which we will write to match them.
   manipulated model can only produce a bad draft for a person to review.
 - **Two GitHub credentials.** The agent reads with a read-only token. A separate token, limited to the
   sandbox repo, is used only by the code that carries out approved actions.
-- **Only public data goes to the LLM.** Some free models may keep or train on prompts.
+- **Only public data goes to the LLM.** Some free models may keep or train on prompts. Every run first
+  checks that the repository is public, and fails if GitHub doesn't clearly say so.
 - **One category per issue.** If an issue is both a bug and a duplicate, `duplicate` wins.
 - **Every run is capped** at 8 LLM calls. The limit is configurable.
 
