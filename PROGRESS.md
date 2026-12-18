@@ -48,6 +48,8 @@
 - [x] `GET /triage-runs/{id}/history`: the audit trail of one run, in time order, with who did what
 - [x] Run or action ID on every log line; every failure logged with its cause before it is saved
 - [x] An approved action is refused if the issue was edited after the run read it
+- [x] Only `:free` models are accepted; `MAX_LLM_CALLS` is configurable
+- [x] `POST /repositories` adds a repository, always read-only
 
 ## Next
 

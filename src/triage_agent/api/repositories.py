@@ -8,9 +8,9 @@ from triage_agent.clients.github import GitHubClient
 from triage_agent.models import Repository
 from triage_agent.schemas.error import ErrorResponse
 from triage_agent.schemas.issue import IssueResponse, IssueState
-from triage_agent.schemas.repository import RepositoryResponse
+from triage_agent.schemas.repository import RepositoryRequest, RepositoryResponse
 from triage_agent.services.issues import fetch_issue, list_issues
-from triage_agent.services.repositories import get_repository, list_repositories
+from triage_agent.services.repositories import add_repository, get_repository, list_repositories
 
 router = APIRouter(tags=["repositories"], responses={503: {"model": ErrorResponse}})
 
@@ -21,6 +21,17 @@ def get_repositories(
 ) -> list[RepositoryResponse]:
     """List every repository we may triage."""
     return [RepositoryResponse.model_validate(row) for row in list_repositories(session)]
+
+
+@router.post("/repositories", status_code=201, responses={409: {"model": ErrorResponse}})
+def post_repository(
+    session: Annotated[Session, Depends(get_session)], body: RepositoryRequest
+) -> RepositoryResponse:
+    """Add a public repository to triage. Only read: this can't allow changes on GitHub."""
+    repository = add_repository(session, body.owner, body.name)
+    if repository is None:
+        raise HTTPException(status_code=409, detail="Repository already added.")
+    return RepositoryResponse.model_validate(repository)
 
 
 @router.get("/repositories/{repository_id}/issues", responses={404: {"model": ErrorResponse}})
