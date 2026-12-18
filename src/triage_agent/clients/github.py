@@ -20,6 +20,7 @@ SAFE_NAME = re.compile(r"[A-Za-z0-9_.-]+")
 COMMIT_SHA = re.compile(r"[0-9a-f]{7,40}")
 
 # Limits on what we keep from one commit, so a huge change can't flood the agent.
+MAX_ISSUE_PAGES = 100
 MAX_FILES = 20
 MAX_PATCH_CHARS = 4_000
 
@@ -60,6 +61,15 @@ class GitHubIssue(BaseModel):
     state: Literal["open", "closed"]
     updated_at: datetime
     pull_request: dict | None = None  # Present only on pull requests.
+
+
+class GitHubLabeledIssue(BaseModel):
+    """Only for the eval: the agent itself is never shown labels."""
+
+    number: int
+    title: str
+    body: str | None
+    labels: list[str]
 
 
 class GitHubCommitSummary(BaseModel):
@@ -154,6 +164,34 @@ class GitHubClient:
         if issue.pull_request is not None:
             raise IssueNotFound(f"{owner}/{name}#{number} is a pull request")
         return issue
+
+    def list_labeled_issues(self, owner: str, name: str) -> list[GitHubLabeledIssue]:
+        """Every issue, open and closed, without pull requests. One request per 100 of them."""
+        check_repository(owner, name)
+        issues = []
+        params = {"state": "all", "sort": "created", "direction": "asc", "per_page": 100}
+        for _ in range(MAX_ISSUE_PAGES):
+            response = self._get(f"/repos/{owner}/{name}/issues", params)
+            if response.status_code == 404:
+                raise NotFoundOnGitHub(f"{owner}/{name} does not exist or is private")
+            with reading_answer("a list of issues"):
+                issues += [
+                    GitHubLabeledIssue(
+                        number=row["number"],
+                        title=row["title"],
+                        body=row["body"],
+                        labels=[label["name"] for label in row["labels"]],
+                    )
+                    for row in response.json()
+                    if "pull_request" not in row
+                ]
+                # Page numbers stop working after page 10, so GitHub gives a cursor for the next
+                # page. We take only the cursor: our token must not go to an address we were sent.
+                next_page = httpx2.URL(response.links.get("next", {}).get("url", ""))
+            if "after" not in next_page.params:
+                return issues
+            params["after"] = next_page.params["after"]
+        raise GitHubError(f"{owner}/{name} has more than {MAX_ISSUE_PAGES * 100} issues")
 
     def list_recent_commits(
         self, owner: str, name: str, limit: int = 10

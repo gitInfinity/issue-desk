@@ -39,7 +39,7 @@
 - [x] `POST /issues/{id}/triage-runs` and `GET /triage-runs/{id}`: runs the agent and shows every step
 - [x] Startup marks abandoned runs as failed; shutdown closes connections
 
-**Milestone 7: approval gate** (started)
+**Milestone 7: approval gate** (done, apart from trying it on real GitHub)
 - [x] `proposed_actions` table; a completed run drafts pending actions in the same transaction; `GET /proposed-actions`
 - [x] Approve and reject with `X-Approval-Key`; every run and action status change saved with an `audit_events` row in the same transaction; database triggers make audit rows insert-only and payloads frozen
 - [x] `POST /proposed-actions/{id}/execute` adds approved labels, on the sandbox repository only (not yet tried on real GitHub)
@@ -53,10 +53,16 @@
 - [x] Malformed or hostile LLM output can't break a run: bad JSON, characters Postgres can't store, invented tools or issue numbers, endless tool calls
 - [x] `sandbox/`: the taskpad practice project with a planned bug, the five example issues, and `uv run pytest -m live` to try them with a real free model (not yet run: needs a key)
 
+**Milestone 8: eval** (built, not yet run with a real LLM)
+- [x] `uv run python -m triage_agent.evaluate`: 40 labeled `httpx` issues, labels hidden from the model, continues after the daily limit
+
 ## Next
 
-Carrying out approved actions on the sandbox repo,
-the audit view, tests around the LLM boundary (including a real free model), optional eval script.
+Everything in the spec is built. What is left needs your accounts and keys:
+
+1. Add `OPENROUTER_API_KEY` to `.env` and run `uv run pytest -m live`.
+2. Set up the sandbox repository (`sandbox/README.md`) and carry out one action of each type.
+3. Run the eval once a day until it has all 40 answers, then decide whether 70% is the right target.
 
 Logs are added in every increment, not as a separate step. See Logging in the spec.
 

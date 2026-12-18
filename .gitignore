@@ -9,3 +9,6 @@ __pycache__/
 
 # Local copies of repositories we triage
 .checkouts/
+
+# The eval's downloaded issues and answers
+.eval/

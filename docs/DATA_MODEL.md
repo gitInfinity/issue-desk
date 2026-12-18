@@ -79,6 +79,12 @@ Who may approve (v1): anyone holding the single `APPROVAL_KEY` from `.env`, reco
 `APPROVER_NAME`. One shared key can't tell people apart; the grown-up version gives each person
 their own login.
 
+## Not stored as a change of status
+
+- An action refused before it starts (repository not allowed, or the issue was edited since the run)
+  stays `approved`. Only the logs record the refusal.
+- If opening a pull request fails halfway, the action's error names the branch that was left behind.
+
 ## If the app stops while an action is `executing`
 
 We can't know whether GitHub received the change, so we never retry it. At the next start the action

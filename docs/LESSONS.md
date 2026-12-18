@@ -12,3 +12,4 @@
 - If a test may swap a fake's behaviour later, have the fake look it up on each call.
 - Check the error message, not just its type, so a test cannot pass for the wrong reason.
 - Never monkeypatch `app.state` (it keeps values outside `__dict__`); use the `app_state` fixture.
+- Call every new outside endpoint once for real (read-only) before trusting a fake of it, and make the fake behave like the real one.
