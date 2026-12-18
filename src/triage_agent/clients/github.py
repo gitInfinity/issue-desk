@@ -4,7 +4,8 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Literal
 
@@ -105,6 +106,16 @@ def file_change(data: dict) -> GitHubFileChange:
     )
 
 
+@contextmanager
+def reading_answer(what: str) -> Iterator[None]:
+    """Turn a malformed answer into a GitHubError. The original message could quote issue text."""
+    try:
+        yield
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.error("could not read the answer about %s: %s", what, type(error).__name__)
+        raise GitHubError("GitHub sent an answer we could not read") from error
+
+
 def check_repository(owner: str, name: str) -> None:
     if not (SAFE_NAME.fullmatch(owner) and SAFE_NAME.fullmatch(name)):
         raise ValueError("not a valid repository name")
@@ -138,7 +149,8 @@ class GitHubClient:
         response = self._get(f"/repos/{owner}/{name}/issues/{number}")
         if response.status_code == 404:
             raise IssueNotFound(f"{owner}/{name}#{number} does not exist or is private")
-        issue = GitHubIssue.model_validate_json(response.content)
+        with reading_answer("an issue"):
+            issue = GitHubIssue.model_validate_json(response.content)
         if issue.pull_request is not None:
             raise IssueNotFound(f"{owner}/{name}#{number} is a pull request")
         return issue
@@ -153,7 +165,8 @@ class GitHubClient:
         response = self._get(f"/repos/{owner}/{name}/commits", params={"per_page": limit})
         if response.status_code == 404:
             raise NotFoundOnGitHub(f"{owner}/{name} does not exist or is private")
-        return [GitHubCommitSummary(**summarize(item)) for item in response.json()]
+        with reading_answer("recent commits"):
+            return [GitHubCommitSummary(**summarize(item)) for item in response.json()]
 
     def get_commit(self, owner: str, name: str, sha: str) -> GitHubCommit:
         """One commit and the files it changed, cut down to MAX_FILES and MAX_PATCH_CHARS."""
@@ -163,13 +176,14 @@ class GitHubClient:
         response = self._get(f"/repos/{owner}/{name}/commits/{sha}")
         if response.status_code == 404:
             raise NotFoundOnGitHub(f"commit {sha} not found in {owner}/{name}")
-        data = response.json()
-        files = data.get("files") or []
-        return GitHubCommit(
-            **summarize(data),
-            files=[file_change(item) for item in files[:MAX_FILES]],
-            files_truncated=len(files) > MAX_FILES,
-        )
+        with reading_answer("a commit"):
+            data = response.json()
+            files = data.get("files") or []
+            return GitHubCommit(
+                **summarize(data),
+                files=[file_change(item) for item in files[:MAX_FILES]],
+                files_truncated=len(files) > MAX_FILES,
+            )
 
     def _get(self, path: str, params: dict | None = None) -> httpx2.Response:
         """Like _get_once, but tries again after temporary failures, waiting longer each time."""

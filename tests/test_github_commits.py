@@ -3,7 +3,13 @@ import json
 import httpx2
 import pytest
 
-from triage_agent.clients.github import MAX_FILES, MAX_PATCH_CHARS, GitHubClient, NotFoundOnGitHub
+from triage_agent.clients.github import (
+    MAX_FILES,
+    MAX_PATCH_CHARS,
+    GitHubClient,
+    GitHubError,
+    NotFoundOnGitHub,
+)
 
 SHA = "a" * 40
 
@@ -119,3 +125,20 @@ def test_unknown_commit_raises_not_found():
 def test_unknown_repository_raises_not_found():
     with pytest.raises(NotFoundOnGitHub):
         client_answering({"message": "Not Found"}, status=404).list_recent_commits("encode", "nope")
+
+
+@pytest.mark.parametrize("answer", [b"<html>", b"[]", b'{"title": "private text"}', b"null"])
+@pytest.mark.parametrize("method", ["get_issue", "get_commit", "list_recent_commits"])
+def test_answer_we_cannot_read_is_a_github_error_without_its_content(answer, method, caplog):
+    client = GitHubClient(
+        token=None,
+        transport=httpx2.MockTransport(lambda r: httpx2.Response(200, content=answer)),
+    )
+    argument = {"get_issue": 1, "get_commit": "a" * 40, "list_recent_commits": 5}[method]
+    if (method, answer) == ("list_recent_commits", b"[]"):
+        return  # A repository with no commits is fine.
+
+    with pytest.raises(GitHubError, match="^GitHub sent an answer we could not read$"):
+        getattr(client, method)("acme", "taskpad", argument)
+    assert "could not read the answer" in caplog.text
+    assert "private text" not in caplog.text
