@@ -3,6 +3,8 @@
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, TimeoutError
 
@@ -12,6 +14,7 @@ from triage_agent.api.dependencies import (
     SandboxNotConfigured,
 )
 from triage_agent.clients.github import GitHubError, GitHubRateLimited, NotFoundOnGitHub
+from triage_agent.core.logging_config import error_chain
 from triage_agent.schemas.error import ErrorResponse
 from triage_agent.services.actions import ActionNotAllowed
 from triage_agent.services.runs import InvalidTransition
@@ -44,15 +47,29 @@ def github_failed(request: Request, error: Exception) -> JSONResponse:
     return error_response(502, "GitHub could not be reached or failed. Try again later.")
 
 
+def log_refusal(error: Exception) -> None:
+    logger.warning("refused: %s", error_chain(error))
+
+
+async def invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422 answer. We log which fields were wrong, never what was sent."""
+    problems = [f"{'.'.join(map(str, e['loc']))}: {e['type']}" for e in error.errors()]
+    logger.warning("invalid input: %r", problems)
+    return await request_validation_exception_handler(request, error)
+
+
 def llm_not_configured(request: Request, error: Exception) -> JSONResponse:
+    log_refusal(error)
     return error_response(503, "Triage needs an LLM: set OPENROUTER_API_KEY in .env and restart.")
 
 
 def approvals_not_configured(request: Request, error: Exception) -> JSONResponse:
+    log_refusal(error)
     return error_response(503, "Approvals are switched off: set APPROVAL_KEY in .env and restart.")
 
 
 def sandbox_not_configured(request: Request, error: Exception) -> JSONResponse:
+    log_refusal(error)
     return error_response(
         503,
         "Carrying out actions is switched off: set SANDBOX_REPOSITORY and SANDBOX_GITHUB_TOKEN "
@@ -61,11 +78,13 @@ def sandbox_not_configured(request: Request, error: Exception) -> JSONResponse:
 
 
 def action_not_allowed(request: Request, error: Exception) -> JSONResponse:
+    log_refusal(error)
     return error_response(403, str(error))
 
 
 def invalid_transition(request: Request, error: Exception) -> JSONResponse:
     """409 Conflict: the request was fine, but the thing has already moved on."""
+    log_refusal(error)
     return error_response(409, str(error))
 
 
@@ -75,6 +94,7 @@ def unexpected_error(request: Request, error: Exception) -> JSONResponse:
 
 
 def add_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(RequestValidationError, invalid_input)
     app.add_exception_handler(OperationalError, database_unavailable)
     app.add_exception_handler(TimeoutError, database_unavailable)
     # The most specific error wins, so a subclass can have its own answer.

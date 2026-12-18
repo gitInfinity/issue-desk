@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import httpx2
 import pytest
 from sqlalchemy import insert
+from sqlalchemy.exc import OperationalError
 
 from triage_agent.api.dependencies import get_checkout_updater, get_github, get_llm
 from triage_agent.clients.git import Checkout, GitError
@@ -226,3 +227,43 @@ def test_failed_run_drafts_nothing(client, fakes, issue_id):
 
 def test_unknown_action_status_filter_is_rejected(client):
     assert client.get("/proposed-actions?status=done").status_code == 422
+
+
+def test_failed_run_can_be_traced_in_the_logs(client, fakes, issue_id, read_logs):
+    fakes.llm = FakeLLM(calls(("read_file", '{"path": "nope.py"}')), LLMError("free limit reached"))
+
+    run = client.post(f"/issues/{issue_id}/triage-runs").json()
+
+    lines = read_logs()
+    [failure] = [line for line in lines if "triage failed" in line]
+    assert "ERROR" in failure
+    assert f"[run={run['id']}]" in failure
+    assert "LLMError: free limit reached" in failure
+    [tool] = [line for line in lines if "tool read_file" in line]
+    assert "WARNING" in tool and f"[run={run['id']}]" in tool and "no such file" in tool
+    # The same request ID links the run to the request that started it.
+    request_id = failure.split("[")[1][:8]
+    assert f"[{request_id}] [-]" in lines[-1] and "/triage-runs' status=201" in lines[-1]
+
+
+def test_reason_is_logged_even_if_it_cannot_be_saved(
+    client, fakes, issue_id, read_logs, monkeypatch
+):
+    def database_gone(*args):
+        raise OperationalError("UPDATE", {}, Exception("gone"))
+
+    monkeypatch.setattr("triage_agent.services.triage.fail_run", database_gone)
+    fakes.llm = FakeLLM(LLMError("free limit reached"))
+
+    response = client.post(f"/issues/{issue_id}/triage-runs")
+
+    assert response.status_code == 503
+    assert any("triage failed: LLMError: free limit reached" in line for line in read_logs())
+
+
+def test_logs_never_contain_issue_text_or_answers(client, fakes, issue_id, read_logs):
+    client.post(f"/issues/{issue_id}/triage-runs")
+
+    everything = "\n".join(read_logs())
+    for private in ("Tasks due today", ANSWER["reply"], ANSWER["reasoning"], ANSWER["fix_plan"]):
+        assert private not in everything

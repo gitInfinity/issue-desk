@@ -88,3 +88,27 @@ def test_tool_calls_are_logged_without_arguments_or_output(toolbox, caplog):
 
     assert "tool search_code ok" in caplog.text
     assert "very-private-text" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [subprocess.TimeoutExpired("git", 30), FileNotFoundError("git"), PermissionError("C:/secret")],
+)
+def test_search_that_breaks_is_reported_to_the_llm_not_raised(toolbox, monkeypatch, problem):
+    def broken(*args, **kwargs):
+        raise problem
+
+    monkeypatch.setattr("triage_agent.services.code_search.subprocess.run", broken)
+
+    assert toolbox.run("search_code", '{"query": "due"}').error == "code search is not working"
+
+
+def test_unreadable_file_does_not_reveal_our_folders(toolbox, monkeypatch):
+    def broken(*args, **kwargs):
+        raise PermissionError("C:/Users/someone/private")
+
+    monkeypatch.setattr("pathlib.Path.read_text", broken)
+
+    result = toolbox.run("read_file", '{"path": "filters.py"}')
+
+    assert result.error == "the file could not be read"

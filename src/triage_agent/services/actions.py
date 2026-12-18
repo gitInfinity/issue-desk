@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from triage_agent.agent.result import TriageResult
 from triage_agent.clients.github import GitHubError
 from triage_agent.clients.github_writer import GitHubWriter
+from triage_agent.core.logging_config import error_chain, log_work
 from triage_agent.models import AuditEvent, Issue, ProposedAction, Repository, TriageRun
 from triage_agent.services.runs import InvalidTransition, now
 
@@ -98,6 +99,13 @@ def execute_action(
     session: Session, action_id: int, writer: GitHubWriter, actor: str
 ) -> ProposedAction:
     """Carry out one approved action on GitHub. Returns it as succeeded or failed."""
+    with log_work(f"action={action_id}"):
+        return _execute_action(session, action_id, writer, actor)
+
+
+def _execute_action(
+    session: Session, action_id: int, writer: GitHubWriter, actor: str
+) -> ProposedAction:
     action = session.get(ProposedAction, action_id)
     if action is None:
         raise ActionNotFound(f"proposed action {action_id} not found")
@@ -122,11 +130,14 @@ def execute_action(
         else:
             url = writer.open_fix_plan_pr(branch=f"triage/fix-plan-{action_id}", **payload)
     except Exception as error:
+        # Both outcomes are logged before they are saved, in case the database has just gone.
+        logger.error("carrying out %s failed: %s", action_type, error_chain(error))
         move_action(session, action, "failed", actor="system", error=str(error)[:1_000])
         session.commit()
         if not isinstance(error, GitHubError):
             raise  # A bug in our code.
         return action
+    logger.info("%s done on GitHub: %s", action_type, url)
     move_action(session, action, "succeeded", actor="system", result_url=url)
     session.commit()
     return action

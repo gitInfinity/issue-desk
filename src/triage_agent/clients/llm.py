@@ -72,6 +72,7 @@ class LLMClient:
             )
             raise LLMError(f"the LLM call failed: {type(error).__name__}") from error
         if not response.choices:
+            logger.error("LLM call model=%s failed: the response has no answer in it", self.model)
             raise LLMError("the LLM sent no answer")
         choice = response.choices[0]
         usage = response.usage

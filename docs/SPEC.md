@@ -82,7 +82,9 @@ These issues belong to the sandbox repo, which we will write to match them.
 Every increment that adds behavior also adds its logs, using Python's standard `logging` module.
 
 - Every line written during a request carries that request's ID, so one search finds the whole story.
-  Triage runs will do the same with their run ID.
+  Every line of a triage run also carries its run ID, and every line of carrying out an action its
+  action ID: the same numbers as in the database.
+- Every failure is logged once with its reason and what caused it, before we try to save it.
 - We log each request, GitHub call, LLM call, tool call and approval change, with its outcome and duration.
 - Logs never contain secrets, headers, query strings, request bodies, prompts or issue text. Prompts and
   tool results belong in `run_steps`.

@@ -107,13 +107,20 @@ class ToolBox:
         """Run one tool call. Mistakes come back as an error the LLM can read and correct."""
         started = time.perf_counter()
         result = self._run(name, arguments)
-        logger.info(
-            "tool %s %s output_chars=%s duration_ms=%.1f",
-            name if name in self._tools else "(unknown)",
-            "ok" if result.error is None else "error",
-            len(result.output),
-            (time.perf_counter() - started) * 1000,
-        )
+        shown_name = name if name in self._tools else "(unknown)"  # The LLM may invent names.
+        duration_ms = (time.perf_counter() - started) * 1000
+        if result.error is None:
+            logger.info(
+                "tool %s ok output_chars=%s duration_ms=%.1f",
+                shown_name,
+                len(result.output),
+                duration_ms,
+            )
+        else:
+            # A warning, not an error: the LLM sees the reason too and can try again.
+            logger.warning(
+                "tool %s failed: %r duration_ms=%.1f", shown_name, result.error, duration_ms
+            )
         return result
 
     def _run(self, name: str, arguments: str) -> ToolResult:

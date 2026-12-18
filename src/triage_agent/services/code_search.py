@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
+from triage_agent.clients.git import GitError
+
 logger = logging.getLogger(__name__)
 
 MAX_MATCHES = 30
@@ -34,20 +36,25 @@ def search_code(checkout: Path, query: str) -> list[Match]:
     """Lines containing `query` as plain text, ignoring case, in files git tracks."""
     if not 1 <= len(query) <= 200:
         raise ValueError("query must be 1 to 200 characters")
-    result = subprocess.run(
-        # -F: plain text, not a pattern. -I: skip binary files. "-e" stops a query like
-        # "--help" being read as an option.
-        ["git", "grep", "-n", "-I", "-F", "-i", "--no-color", "-m", str(MAX_MATCHES_PER_FILE)]
-        + ["-e", query],
-        cwd=checkout,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=30,
-    )
+    try:
+        result = subprocess.run(
+            # -F: plain text, not a pattern. -I: skip binary files. "-e" stops a query like
+            # "--help" being read as an option.
+            ["git", "grep", "-n", "-I", "-F", "-i", "--no-color", "-m", str(MAX_MATCHES_PER_FILE)]
+            + ["-e", query],
+            cwd=checkout,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logger.error("git grep failed: %s", type(error).__name__)
+        raise GitError("code search is not working") from error
     if result.returncode not in (0, 1):  # 1 means "no matches".
-        raise RuntimeError(f"git grep failed: {result.stderr.strip()[:200]}")
+        logger.error("git grep failed: %r", result.stderr.strip()[:200])
+        raise GitError("code search is not working")
     matches = []
     for line in result.stdout.splitlines()[:MAX_MATCHES]:
         path, number, text = line.split(":", 2)
@@ -67,7 +74,12 @@ def read_file(checkout: Path, path: str, start: int = 1, end: int | None = None)
         raise ValueError("no such file")
     if target.stat().st_size > MAX_FILE_BYTES:
         raise ValueError("file is too large to read")
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    try:
+        lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as error:
+        # Its own message would show the LLM where our folders are.
+        logger.error("reading a file failed: %s", type(error).__name__)
+        raise ValueError("the file could not be read") from error
     start = max(start, 1)
     end = min(end or len(lines), len(lines), start + MAX_LINES - 1)
     numbered = "\n".join(f"{n}: {lines[n - 1]}" for n in range(start, end + 1))

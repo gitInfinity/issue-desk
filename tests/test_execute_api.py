@@ -225,3 +225,35 @@ def test_interrupted_action_is_failed_at_startup_not_retried(session, db, add_ac
     assert "check the issue on GitHub" in db.execute(select(ProposedAction.error)).scalar_one()
     db.execute(update(ProposedAction).values(error=None))
     assert fail_interrupted_actions(session) == 0
+
+
+def test_failed_action_can_be_traced_in_the_logs(client, github, add_action, read_logs):
+    github.answer = httpx2.ReadTimeout("slow")
+    action_id = add_action()
+
+    client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    [line] = [line for line in read_logs() if "carrying out" in line and "failed" in line]
+    assert "ERROR" in line and f"[action={action_id}]" in line
+    assert "GitHubOutcomeUnknown: no answer from GitHub" in line
+    assert line.endswith("<- ReadTimeout")
+
+
+def test_result_link_is_logged_before_it_is_saved(client, github, add_action, read_logs):
+    """If the database stops right after GitHub made the change, the log still knows."""
+    action_id = add_action()
+
+    client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    lines = read_logs()
+    done = next(n for n, line in enumerate(lines) if "done on GitHub: https://github.com" in line)
+    saved = next(n for n, line in enumerate(lines) if "executing -> succeeded" in line)
+    assert done < saved
+
+
+def test_refusals_say_why_in_the_logs(client, github, add_action, read_logs):
+    action_id = add_action(actions_allowed=False)
+
+    client.post(f"/proposed-actions/{action_id}/execute", headers=KEY)
+
+    assert any("refused: ActionNotAllowed: changes to" in line for line in read_logs())

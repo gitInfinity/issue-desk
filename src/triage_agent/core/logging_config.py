@@ -3,6 +3,8 @@
 import logging
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from uuid import uuid4
 
@@ -12,21 +14,50 @@ logger = logging.getLogger(__name__)
 
 # Holds the current request's ID. Requests running at the same time each see their own value.
 request_id: ContextVar[str] = ContextVar("request_id", default="-")
+# What we are working on, like "run=12" or "action=5": the same number as in the database.
+work_id: ContextVar[str] = ContextVar("work_id", default="-")
 
 
-class AddRequestId(logging.Filter):
-    """Put the current request ID on every log line."""
+@contextmanager
+def log_work(name: str) -> Iterator[None]:
+    """Put `name` on every log line written inside the `with` block."""
+    token = work_id.set(name)
+    try:
+        yield
+    finally:
+        work_id.reset(token)
+
+
+def error_chain(error: BaseException | None) -> str:
+    """An error and what caused it, like "GitError: clone failed <- TimeoutExpired".
+
+    Our own messages are written to be safe to log. Other libraries' messages can quote data,
+    such as issue text, so for those we show only the type.
+    """
+    parts = []
+    while error is not None:
+        ours = type(error).__module__.startswith("triage_agent.")
+        parts.append(f"{type(error).__name__}: {error}" if ours else type(error).__name__)
+        error = error.__cause__ or (None if error.__suppress_context__ else error.__context__)
+    return " <- ".join(parts)
+
+
+class AddIds(logging.Filter):
+    """Put the current request and work IDs on every log line."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = request_id.get()
+        record.work_id = work_id.get()
         return True
 
 
 def build_handler(stream) -> logging.Handler:
     handler = logging.StreamHandler(stream)
-    handler.addFilter(AddRequestId())
+    handler.addFilter(AddIds())
     handler.setFormatter(
-        logging.Formatter("%(asctime)s %(levelname)-7s [%(request_id)s] %(name)s: %(message)s")
+        logging.Formatter(
+            "%(asctime)s %(levelname)-7s [%(request_id)s] [%(work_id)s] %(name)s: %(message)s"
+        )
     )
     return handler
 

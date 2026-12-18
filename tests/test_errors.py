@@ -1,6 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
 
 from triage_agent.api.dependencies import get_engine, get_session
 from triage_agent.db.engine import create_db_engine
@@ -44,3 +45,28 @@ def test_unexpected_error_gives_json_without_details(monkeypatch):
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error."}
+
+
+def test_missing_setting_is_named_in_the_logs(read_logs, app_state):
+    app_state("llm", None)
+
+    TestClient(app).post("/issues/1/triage-runs")
+
+    assert any("refused: LLMNotConfigured" in line for line in read_logs())
+
+
+def test_invalid_input_is_logged_without_its_value(read_logs):
+    response = TestClient(app).get("/proposed-actions?status=hunter2")
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "status"]
+    [line] = [line for line in read_logs() if "invalid input" in line]
+    assert "query.status" in line and "hunter2" not in line
+
+
+@pytest.mark.integration
+def test_database_errors_do_not_quote_the_values_we_sent(migrated_database):
+    with pytest.raises(ProgrammingError) as caught, app.state.engine.connect() as connection:
+        connection.execute(text("SELECT :value FROM no_such_table"), {"value": "hunter2"})
+
+    assert "hunter2" not in str(caught.value)

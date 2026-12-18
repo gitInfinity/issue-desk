@@ -1,3 +1,5 @@
+import io
+import logging
 import os
 
 # Runs before any test imports the app, so your own .env can't change test results
@@ -24,6 +26,7 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from triage_agent.api.dependencies import get_session  # noqa: E402
+from triage_agent.core.logging_config import build_handler  # noqa: E402
 from triage_agent.main import app  # noqa: E402
 
 
@@ -81,3 +84,13 @@ def app_state():
     yield set_value
     for name, value in saved.items():
         setattr(app.state, name, value)
+
+
+@pytest.fixture
+def read_logs():
+    """Capture our log lines as they would be printed."""
+    stream = io.StringIO()
+    handler = build_handler(stream)
+    logging.getLogger().addHandler(handler)
+    yield lambda: [line for line in stream.getvalue().splitlines() if "] triage_agent" in line]
+    logging.getLogger().removeHandler(handler)

@@ -104,3 +104,10 @@ def test_calls_are_logged_without_prompts_or_key(caplog):
     assert "prompt_tokens=120 completion_tokens=30" in caplog.text
     assert "private prompt" not in caplog.text
     assert "sk-or-example" not in caplog.text
+
+
+def test_reply_without_choices_is_logged(caplog):
+    with pytest.raises(LLMError):
+        llm_answering(body=completion() | {"choices": []}).complete([], tools=[])
+
+    assert "failed: the response has no answer in it" in caplog.text

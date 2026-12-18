@@ -67,6 +67,9 @@ def run_git(args: list[str], cwd: Path | None, failure: str) -> str:
     except subprocess.TimeoutExpired as error:
         logger.error("git %s timed out after %ss", args[0], TIMEOUT_SECONDS)
         raise GitError(f"{failure}: timed out") from error
+    except OSError as error:
+        logger.error("git could not be started: %s", type(error).__name__)
+        raise GitError(f"{failure}: git could not be started") from error
     if result.returncode != 0:
         # The last line of git's message says what went wrong, without dumping everything.
         reason = (result.stderr.strip().splitlines() or ["no message"])[-1][:200]

@@ -11,6 +11,7 @@ from triage_agent.agent.tools import ToolBox
 from triage_agent.clients.git import Checkout, GitError
 from triage_agent.clients.github import GitHubClient, GitHubError
 from triage_agent.clients.llm import LLMClient, LLMError
+from triage_agent.core.logging_config import error_chain, log_work
 from triage_agent.models import Issue, Repository, RunStep, TriageRun
 from triage_agent.services.actions import draft_actions
 from triage_agent.services.runs import complete_run, create_run, fail_run, start_run
@@ -42,29 +43,32 @@ def triage_issue(
     earlier = earlier_issues(session, issue)
     run = create_run(session, issue)
     session.commit()
-    try:
-        checkout = update_checkout(owner, name)
-        start_run(session, run, commit_sha=checkout.commit_sha, model=llm.model)
-        session.commit()
-        result = triage(
-            llm,
-            ToolBox(github=github, owner=owner, name=name, checkout=checkout.path),
-            repository=f"{owner}/{name}",
-            title=run.issue_title,  # The snapshot: exactly what this run saw.
-            body=run.issue_body,
-            other_issues=earlier,
-            record=step_recorder(session, run.id),
-        )
-        # One transaction: a completed run always has its drafts, and drafts never exist alone.
-        draft_actions(session, run.id, issue_number, run.issue_title, result)
-        complete_run(session, run, result)
-        session.commit()
-    except Exception as error:
-        session.rollback()
-        fail_run(session, run, f"{type(error).__name__}: {error}")
-        session.commit()
-        if not isinstance(error, EXPECTED_FAILURES):
-            raise
+    with log_work(f"run={run.id}"):
+        try:
+            checkout = update_checkout(owner, name)
+            start_run(session, run, commit_sha=checkout.commit_sha, model=llm.model)
+            session.commit()
+            result = triage(
+                llm,
+                ToolBox(github=github, owner=owner, name=name, checkout=checkout.path),
+                repository=f"{owner}/{name}",
+                title=run.issue_title,  # The snapshot: exactly what this run saw.
+                body=run.issue_body,
+                other_issues=earlier,
+                record=step_recorder(session, run.id),
+            )
+            # One transaction: a completed run always has its drafts, and drafts never exist alone.
+            draft_actions(session, run.id, issue_number, run.issue_title, result)
+            complete_run(session, run, result)
+            session.commit()
+        except Exception as error:
+            # Logged before saving: if the database is the problem, the reason is still somewhere.
+            logger.error("triage failed: %s", error_chain(error))
+            session.rollback()
+            fail_run(session, run, f"{type(error).__name__}: {error}")
+            session.commit()
+            if not isinstance(error, EXPECTED_FAILURES):
+                raise
     return run
 
 

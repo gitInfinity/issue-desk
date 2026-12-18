@@ -77,3 +77,13 @@ def test_clone_and_update_are_logged(tmp_path, source, caplog):
 
     assert "git clone acme/taskpad done" in caplog.text
     assert "git update acme/taskpad done" in caplog.text
+
+
+def test_missing_git_is_a_clear_error(tmp_path, monkeypatch):
+    def no_git(*args, **kwargs):
+        raise FileNotFoundError("git")
+
+    monkeypatch.setattr("triage_agent.clients.git.subprocess.run", no_git)
+
+    with pytest.raises(GitError, match="clone failed: git could not be started"):
+        update_checkout(tmp_path, "acme", "taskpad")

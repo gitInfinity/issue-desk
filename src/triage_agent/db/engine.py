@@ -13,6 +13,7 @@ def create_db_engine(url: str) -> Engine:
     return create_engine(
         url,
         pool_pre_ping=True,  # Replace connections that died, e.g. after a Postgres restart.
+        hide_parameters=True,  # Errors must not print the values we sent, such as issue text.
         connect_args={"connect_timeout": 3},  # Seconds. Don't hang when Postgres is down.
     )
 

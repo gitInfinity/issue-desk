@@ -1,23 +1,12 @@
-import io
 import logging
 import re
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from triage_agent.core.logging_config import build_handler, log_requests, setup_logging
+from triage_agent.clients.git import GitError
+from triage_agent.core.logging_config import error_chain, log_requests, log_work, setup_logging
 from triage_agent.main import app
-
-
-@pytest.fixture
-def read_logs():
-    """Capture our log lines as they would be printed."""
-    stream = io.StringIO()
-    handler = build_handler(stream)
-    logging.getLogger().addHandler(handler)
-    yield lambda: [line for line in stream.getvalue().splitlines() if "] triage_agent" in line]
-    logging.getLogger().removeHandler(handler)
 
 
 def get_request_id(line):
@@ -71,3 +60,26 @@ def test_http_library_logs_only_warnings():
     setup_logging("INFO")
 
     assert logging.getLogger("httpx2").getEffectiveLevel() == logging.WARNING
+
+
+def test_work_id_is_on_every_line_until_the_work_ends(read_logs):
+    logger = logging.getLogger("triage_agent.example")
+    with log_work("run=7"):
+        logger.info("inside")
+    logger.info("outside")
+
+    inside, outside = read_logs()
+    assert "[run=7] triage_agent.example: inside" in inside
+    assert "[-] triage_agent.example: outside" in outside
+
+
+def test_error_chain_shows_our_messages_but_only_the_type_of_others():
+    try:
+        try:
+            raise ValueError("quotes private issue text")
+        except ValueError as cause:
+            raise GitError("clone failed") from cause
+    except GitError as error:
+        chain = error_chain(error)
+
+    assert chain == "GitError: clone failed <- ValueError"
