@@ -1,0 +1,74 @@
+# Triage Agent
+
+An agent that does the groundwork on new GitHub issues. It decides whether an issue is a bug, feature,
+question or duplicate, looks through the code and recent commits, and drafts labels, a reply and a fix
+plan. A person approves or rejects each draft. Nothing on GitHub changes without that approval, and the
+agent never merges.
+
+It runs on your own computer and uses only free LLMs.
+
+## Set up
+
+You need [uv](https://docs.astral.sh/uv/), Docker and Git.
+
+```
+cp .env.example .env
+docker compose up -d --wait
+uv run alembic upgrade head
+uv run uvicorn triage_agent.main:app
+```
+
+Open <http://127.0.0.1:8000/docs> to use the API from your browser. There is no login, so don't make the
+port reachable from other computers.
+
+`.env.example` explains every setting. What you need depends on how far you want to go:
+
+| To do this | Set |
+|---|---|
+| Read issues | nothing more |
+| Triage | `OPENROUTER_API_KEY` |
+| Approve or reject drafts | `APPROVAL_KEY` |
+| Carry out approved drafts | `SANDBOX_REPOSITORY` and `SANDBOX_GITHUB_TOKEN`; see [sandbox/README.md](sandbox/README.md) |
+
+Restart the app after changing `.env`.
+
+## Triage an issue
+
+1. `POST /repositories` with `{"owner": "encode", "name": "httpx"}`
+2. `POST /repositories/{repository_id}/issues/{number}/fetch` copies an issue from GitHub.
+3. `POST /issues/{issue_id}/triage-runs` runs the agent. This can take a few minutes.
+4. `POST /proposed-actions/{action_id}/approve` or `/reject`, with your key in `X-Approval-Key`.
+5. `POST /proposed-actions/{action_id}/execute` carries out an approved action on the sandbox repository.
+
+Use the `id` returned by each step in the next one. An issue's `id` is not the same as its GitHub number.
+
+## Find out what happened
+
+`GET /triage-runs/{run_id}/history` shows one run from start to finish: what the agent did, who decided
+what, and why anything failed.
+
+For technical details, search the logs. Every line carries a request ID and the run or action it is about:
+
+```
+2026-12-19 03:24:07,683 ERROR   [85cd00b3] [run=15] triage_agent.services.triage: triage failed: ...
+```
+
+Searching for `run=15` gives that run's whole story, and `85cd00b3` gives the request that started it.
+
+## Test
+
+```
+uv run pytest                                # everything except the real LLM; needs Docker running
+uv run pytest -m live                        # the five example issues with a real free model
+uv run python -m triage_agent.evaluate       # score the agent on 40 labeled httpx issues
+```
+
+The last two need `OPENROUTER_API_KEY` and share the free limit of about 50 LLM calls a day. The live test
+uses up to 40 of them. The evaluation takes about a week: run it once a day and it continues where it
+stopped.
+
+## More
+
+- [docs/SPEC.md](docs/SPEC.md): what it should do, and why it is built this way
+- [docs/DATA_MODEL.md](docs/DATA_MODEL.md): the database tables
+- [PROGRESS.md](PROGRESS.md): what is done
