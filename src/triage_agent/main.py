@@ -1,7 +1,7 @@
 """Builds the app from its parts. No endpoints or business logic here."""
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Runs once when the server starts (before yield) and once when it stops (after)."""
     try:
         with Session(app.state.engine) as session:

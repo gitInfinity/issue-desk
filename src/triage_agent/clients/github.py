@@ -4,7 +4,7 @@ import logging
 import random
 import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Literal
@@ -121,7 +121,7 @@ def file_change(data: dict) -> GitHubFileChange:
 
 
 @contextmanager
-def reading_answer(what: str) -> Iterator[None]:
+def reading_answer(what: str) -> Generator[None]:
     """Turn a malformed answer into a GitHubError. The original message could quote issue text."""
     try:
         yield

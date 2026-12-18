@@ -3,7 +3,7 @@
 import logging
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from uuid import uuid4
@@ -19,7 +19,7 @@ work_id: ContextVar[str] = ContextVar("work_id", default="-")
 
 
 @contextmanager
-def log_work(name: str) -> Iterator[None]:
+def log_work(name: str) -> Generator[None]:
     """Put `name` on every log line written inside the `with` block."""
     token = work_id.set(name)
     try:
