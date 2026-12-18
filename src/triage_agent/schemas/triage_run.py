@@ -51,3 +51,14 @@ class TriageRunResponse(BaseModel):
     finished_at: datetime | None
     steps: list[RunStepResponse] = []
     actions: list[ProposedActionResponse] = []
+
+
+class HistoryEntryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    at: datetime
+    actor: str
+    what: str
+    action_id: int | None
+    error: str | None
+    details: dict[str, Any]

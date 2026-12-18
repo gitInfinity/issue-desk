@@ -9,11 +9,13 @@ from triage_agent.clients.llm import LLMClient
 from triage_agent.models import Issue, TriageRun
 from triage_agent.schemas.error import ErrorResponse
 from triage_agent.schemas.triage_run import (
+    HistoryEntryResponse,
     ProposedActionResponse,
     RunStepResponse,
     TriageRunResponse,
 )
 from triage_agent.services.actions import list_actions
+from triage_agent.services.history import get_history
 from triage_agent.services.triage import CheckoutUpdater, get_run, list_steps, triage_issue
 
 router = APIRouter(tags=["triage runs"], responses={503: {"model": ErrorResponse}})
@@ -48,10 +50,24 @@ def get_triage_run(
     run_id: Annotated[int, Path(gt=0)],
 ) -> TriageRunResponse:
     """One run, with every LLM call and tool call it made, in order."""
+    return run_response(session, find_run(session, run_id))
+
+
+@router.get("/triage-runs/{run_id}/history", responses={404: {"model": ErrorResponse}})
+def get_run_history(
+    session: Annotated[Session, Depends(get_session)],
+    run_id: Annotated[int, Path(gt=0)],
+) -> list[HistoryEntryResponse]:
+    """The audit trail: everything that happened, oldest first, with who did it."""
+    history = get_history(session, find_run(session, run_id))
+    return [HistoryEntryResponse.model_validate(entry) for entry in history]
+
+
+def find_run(session: Session, run_id: int) -> TriageRun:
     run = get_run(session, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Triage run not found.")
-    return run_response(session, run)
+    return run
 
 
 def run_response(session: Session, run: TriageRun) -> TriageRunResponse:

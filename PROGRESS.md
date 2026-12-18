@@ -45,6 +45,8 @@
 - [x] `POST /proposed-actions/{id}/execute` adds approved labels, on the sandbox repository only (not yet tried on real GitHub)
 - [x] The same endpoint posts an approved reply, exactly as approved (not yet tried on real GitHub)
 - [x] Open a pull request that adds an approved fix plan as one Markdown file (not yet tried on real GitHub)
+- [x] `GET /triage-runs/{id}/history`: the audit trail of one run, in time order, with who did what
+- [x] Run or action ID on every log line; every failure logged with its cause before it is saved
 
 ## Next
 
