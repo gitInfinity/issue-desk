@@ -1,6 +1,10 @@
 import io
 import logging
 import os
+import runpy
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 
 # Runs before any test imports the app, so your own .env can't change test results
 # and tests can never touch your development database.
@@ -27,6 +31,11 @@ from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from triage_agent.api.dependencies import get_session  # noqa: E402
+from triage_agent.clients.github import (  # noqa: E402
+    GitHubCommit,
+    GitHubCommitSummary,
+    GitHubFileChange,
+)
 from triage_agent.core.logging_config import build_handler  # noqa: E402
 from triage_agent.main import app  # noqa: E402
 
@@ -95,3 +104,47 @@ def read_logs():
     logging.getLogger().addHandler(handler)
     yield lambda: [line for line in stream.getvalue().splitlines() if "] triage_agent" in line]
     logging.getLogger().removeHandler(handler)
+
+
+class LocalGitHub:
+    """Answers the agent's questions about commits from a local repository, not the network."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def git(self, *args):
+        command = ["git", "-c", "core.safecrlf=false", *args]
+        return subprocess.run(
+            command, cwd=self.path, capture_output=True, text=True, encoding="utf-8", check=True
+        ).stdout
+
+    def list_recent_commits(self, owner, name, limit=10):
+        lines = self.git("log", f"-{limit}", "--format=%H%x09%cI%x09%s").splitlines()
+        rows = [line.split("\t") for line in lines]
+        return [GitHubCommitSummary(sha=s, date=d, message=m) for s, d, m in rows]
+
+    def get_commit(self, owner, name, sha):
+        [summary] = [c for c in self.list_recent_commits(owner, name, 100) if c.sha.startswith(sha)]
+        files = []
+        for line in self.git("show", "--numstat", "--format=", sha).splitlines():
+            added, deleted, filename = line.split("\t")
+            files.append(
+                GitHubFileChange(
+                    filename=filename,
+                    status="modified",
+                    additions=added,
+                    deletions=deleted,
+                    patch=self.git("show", "--format=", sha, "--", filename),
+                )
+            )
+        return GitHubCommit(**summary.model_dump(), files=files)
+
+
+@pytest.fixture(scope="session")
+def taskpad(tmp_path_factory):
+    """The sandbox project, built as a real Git repository."""
+    script = Path(__file__).parent.parent / "sandbox" / "build.py"
+    build = runpy.run_path(str(script))["build"]
+    path = tmp_path_factory.mktemp("sandbox") / "taskpad"
+    build(path)
+    return SimpleNamespace(path=path, github=LocalGitHub(path), build=build)

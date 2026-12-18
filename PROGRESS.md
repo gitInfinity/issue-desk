@@ -51,6 +51,7 @@
 - [x] Only `:free` models are accepted; `MAX_LLM_CALLS` is configurable
 - [x] `POST /repositories` adds a repository, always read-only
 - [x] Malformed or hostile LLM output can't break a run: bad JSON, characters Postgres can't store, invented tools or issue numbers, endless tool calls
+- [x] `sandbox/`: the taskpad practice project with a planned bug, the five example issues, and `uv run pytest -m live` to try them with a real free model (not yet run: needs a key)
 
 ## Next
 

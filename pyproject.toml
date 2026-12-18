@@ -20,8 +20,11 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = ["--import-mode=importlib"]
-markers = ["integration: needs the Postgres container (docker compose up -d --wait)"]
+addopts = ["--import-mode=importlib", "-m", "not live"]
+markers = [
+    "integration: needs the Postgres container (docker compose up -d --wait)",
+    "live: uses a real LLM and the daily free limit; run with: uv run pytest -m live",
+]
 
 [tool.ruff]
 line-length = 100
