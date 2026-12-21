@@ -12,3 +12,6 @@ __pycache__/
 
 # The eval's downloaded issues and answers
 .eval/
+
+# The code graph made by /graphify. Rebuilt on demand
+graphify-out/
