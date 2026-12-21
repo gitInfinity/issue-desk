@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_core import to_jsonable_python
 
 from triage_agent.clients.git import GitError
@@ -23,21 +23,36 @@ logger = logging.getLogger(__name__)
 MAX_OUTPUT_CHARS = 8_000  # About 2,000 tokens, so one tool result can't fill the LLM's context.
 
 
-class SearchCodeArgs(BaseModel):
-    query: str = Field(min_length=1, max_length=200, description="Plain text to look for.")
+NO_MATCHES = (
+    "No matches. The query is plain text, not a pattern: try one shorter word, or a name the code "
+    "might use, such as StatusBar."
+)
 
 
-class ReadFileArgs(BaseModel):
+class ToolArgs(BaseModel):
+    # Say so when the LLM uses an option we don't have. Ignoring it would give misleading results.
+    model_config = ConfigDict(extra="forbid")
+
+
+class SearchCodeArgs(ToolArgs):
+    query: str = Field(
+        min_length=1,
+        max_length=200,
+        description="Plain text to look for. Not a pattern: | and * have no special meaning.",
+    )
+
+
+class ReadFileArgs(ToolArgs):
     path: str = Field(description="File path, as returned by search_code.")
     start: int = Field(1, ge=1, description="First line to read.")
     end: int | None = Field(None, ge=1, description="Last line to read. At most 200 lines.")
 
 
-class RecentCommitsArgs(BaseModel):
+class RecentCommitsArgs(ToolArgs):
     limit: int = Field(10, ge=1, le=30, description="How many of the newest commits.")
 
 
-class GetCommitArgs(BaseModel):
+class GetCommitArgs(ToolArgs):
     sha: str = Field(
         pattern=r"^[0-9a-f]{7,40}$", description="Commit SHA from list_recent_commits."
     )
@@ -66,7 +81,7 @@ class ToolBox:
                 "search_code",
                 "Find lines in the repository's code that contain some text. Ignores case.",
                 SearchCodeArgs,
-                lambda a: search_code(checkout, a.query),
+                lambda a: search_code(checkout, a.query) or NO_MATCHES,
             ),
             Tool(
                 "read_file",

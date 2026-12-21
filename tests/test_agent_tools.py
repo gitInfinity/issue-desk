@@ -112,3 +112,17 @@ def test_unreadable_file_does_not_reveal_our_folders(toolbox, monkeypatch):
     result = toolbox.run("read_file", '{"path": "filters.py"}')
 
     assert result.error == "the file could not be read"
+
+
+def test_a_search_without_matches_says_how_to_search(toolbox):
+    result = toolbox.run("search_code", '{"query": "due.*day|nothing"}')
+
+    assert result.error is None
+    assert "plain text, not a pattern" in result.output
+
+
+def test_an_option_the_tool_does_not_have_is_refused(toolbox):
+    result = toolbox.run("search_code", '{"query": "due", "path": "src"}')
+
+    assert result.output == ""
+    assert "path: Extra inputs are not permitted" in result.error

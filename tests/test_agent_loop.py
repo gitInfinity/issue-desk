@@ -50,10 +50,12 @@ class FakeLLM:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.conversations = []
+        self.offered = []
 
     def complete(self, messages, tools):
         self.conversations.append(json.loads(json.dumps(messages)))  # A copy, not a reference.
         self.tools = tools
+        self.offered.append(tools)
         return self.replies.pop(0)
 
 
@@ -203,3 +205,40 @@ def test_one_reply_cannot_ask_for_endless_tool_calls(toolbox):
     assert len(answers) == 50  # The API expects an answer to every call.
     refused = [a for a in answers if "too many tool calls" in a["content"]]
     assert len(refused) == 50 - MAX_TOOL_CALLS_PER_REPLY
+
+
+def test_the_last_calls_can_only_submit(toolbox):
+    looking = [calls(("search_code", json.dumps({"query": f"word{n}"}))) for n in range(7)]
+    llm = FakeLLM(*looking, submit())
+
+    result, steps = run(llm, toolbox)  # Eight calls: six to look, one that disobeys, one answer.
+
+    assert result.category == "bug"
+    assert [len(tools) for tools in llm.offered] == [5] * 6 + [1] * 2
+    assert [t["function"]["name"] for t in llm.offered[-1]] == ["submit_triage"]
+    assert "at most 6 turns" in llm.conversations[0][0]["content"]
+    assert "Stop looking around" in llm.conversations[6][-1]["content"]
+    assert steps[-3]["error"] == "no more looking around; call submit_triage"
+
+
+def test_the_same_call_is_not_made_twice(toolbox):
+    search = calls(("search_code", '{"query": "due_by"}'))
+    llm = FakeLLM(search, search, submit())
+
+    _, steps = run(llm, toolbox)
+
+    assert [s["error"] for s in steps if s["name"] == "search_code"] == [
+        None,
+        "you already made this call; use its earlier result",
+    ]
+
+
+def test_a_failed_call_may_be_tried_again(toolbox):
+    commits = calls(("list_recent_commits", "{}"))  # GitHub answers 500 in this test.
+    llm = FakeLLM(commits, commits, submit())
+
+    _, steps = run(llm, toolbox)
+
+    errors = [s["error"] for s in steps if s["name"] == "list_recent_commits"]
+    assert len(errors) == 2
+    assert all("already" not in error for error in errors)

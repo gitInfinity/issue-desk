@@ -18,6 +18,7 @@ from triage_agent.clients.llm import LLMClient, LLMReply
 logger = logging.getLogger(__name__)
 
 MAX_LLM_CALLS = 8  # The default, from the spec. Caps cost, time and runaway loops.
+ANSWER_CALLS = 2  # The last calls can only submit: one to answer, one to correct it.
 MAX_TOOL_CALLS_PER_REPLY = 10  # Without this, one LLM call could start endless work.
 
 SYSTEM_PROMPT = """You triage GitHub issues for the repository {repository}.
@@ -30,6 +31,8 @@ Decide the issue's category:
   over the other categories.
 
 Use the tools to look at the code and recent commits before you decide. Cite what you found.
+You get at most {looks} turns to look around, so ask for several things in one turn, never repeat
+a call, and submit as soon as you know enough. If you run out, submit what you know.
 When you are done, call submit_triage exactly once:
 - labels: the category's name. Add needs-info if the issue is too vague to act on.
 - reply: polite, for the author. Say which file you found the answer in. For a duplicate, link the
@@ -54,6 +57,11 @@ SUBMIT_TOOL = {
         "parameters": TriageResult.model_json_schema(),
     },
 }
+
+ANSWER_NOW = (
+    "Stop looking around. Call submit_triage now with what you know. If you are unsure, say so in "
+    "the reply and use a low confidence."
+)
 
 # kind, name, input, output, error, prompt_tokens, completion_tokens, duration_ms
 Recorder = Callable[..., None]
@@ -83,13 +91,19 @@ def triage(
     max_llm_calls: int = MAX_LLM_CALLS,
     before_llm_call: Callable[[], None] = lambda: None,  # May raise to end the run.
 ) -> TriageResult:
+    looks = max(max_llm_calls - ANSWER_CALLS, 1)
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT.format(repository=repository)},
+        {"role": "system", "content": SYSTEM_PROMPT.format(repository=repository, looks=looks)},
         {"role": "user", "content": issue_message(title, body, other_issues)},
     ]
     shown = {number for number, _ in other_issues}
     tools = toolbox.definitions() + [SUBMIT_TOOL]
+    already_made: set[tuple[str, str]] = set()
     for call_number in range(1, max_llm_calls + 1):
+        must_answer = call_number > looks
+        if must_answer:
+            tools = [SUBMIT_TOOL]
+            messages.append({"role": "user", "content": ANSWER_NOW})
         before_llm_call()
         started = time.perf_counter()
         reply = llm.complete(messages, tools)
@@ -128,9 +142,15 @@ def triage(
                     )
                     logger.info("agent submitted after %s LLM calls", call_number)
                     return result
+            elif must_answer:
+                output, problem = "", "no more looking around; call submit_triage"
+            elif (tool_call.name, tool_call.arguments) in already_made:
+                output, problem = "", "you already made this call; use its earlier result"
             else:
                 tool_result = toolbox.run(tool_call.name, tool_call.arguments)
                 output, problem = tool_result.output, tool_result.error
+                if problem is None:  # A failed call may be worth another try.
+                    already_made.add((tool_call.name, tool_call.arguments))
             record(
                 kind="tool_call",
                 name=tool_call.name,

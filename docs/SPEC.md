@@ -81,7 +81,8 @@ These issues belong to the sandbox repo, which we will write to match them.
 - **Sending is a separate step.** Approving a draft never sends it, and the web interface asks again before
   it sends one.
 - **One category per issue.** If an issue is both a bug and a duplicate, `duplicate` wins.
-- **Every run is capped** at 8 LLM calls. The limit is configurable.
+- **Every run is capped** at 8 LLM calls. The limit is configurable. The last two can only submit an
+  answer, so a run doesn't spend its whole allowance looking around.
 
 ## Logging
 
