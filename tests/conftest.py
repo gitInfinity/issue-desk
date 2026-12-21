@@ -23,6 +23,10 @@ for name in (
 ):
     os.environ.pop(name, None)  # Tests never use real keys or a model you chose.
 
+from triage_agent.core.config import Settings  # noqa: E402
+
+Settings.model_config["env_file"] = None  # The app would read your keys from .env as well.
+
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

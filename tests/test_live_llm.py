@@ -22,7 +22,7 @@ ISSUES = json.loads((SANDBOX / "issues.json").read_text(encoding="utf-8"))
 
 @pytest.fixture(scope="module")
 def llm():
-    settings = Settings()  # Reads .env: the tests' own environment has no key.
+    settings = Settings(_env_file=".env")  # conftest.py turns .env off for other tests.
     if settings.openrouter_api_key is None:
         pytest.skip("set OPENROUTER_API_KEY in .env to test with a real model")
     return LLMClient(settings.openrouter_api_key.get_secret_value(), settings.llm_model)
