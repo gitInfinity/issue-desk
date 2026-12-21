@@ -1,9 +1,11 @@
 import json
+import threading
+import time
 
 import httpx2
 import pytest
 
-from triage_agent.clients.llm import LLMClient, LLMError, LLMRateLimited
+from triage_agent.clients.llm import LLMClient, LLMError, LLMInterrupted, LLMRateLimited
 
 
 def completion(content=None, tool_calls=None, finish_reason="stop"):
@@ -181,3 +183,152 @@ def test_error_inside_a_normal_response_is_logged_with_its_code(caplog):
 
     assert "code 429" in caplog.text
     assert "private" not in caplog.text
+
+
+class Clock:
+    """Time that only moves when the client waits."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.waits = []
+
+    def __call__(self):
+        return self.now
+
+    def wait(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+        return False
+
+
+BUSY = {"error": {"code": 429, "message": "busy", "metadata": {"headers": {"Retry-After": "5"}}}}
+
+
+def paced_llm(clock, *answers, **options):
+    """Answers in order, then keeps giving the last one. Each is (status, body) or an exception."""
+    seen = []
+
+    def answer(request):
+        reply = answers[min(len(seen), len(answers) - 1)]
+        seen.append(request)
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx2.Response(reply[0], json=reply[1])
+
+    client = LLMClient(
+        api_key="sk-or-example",
+        model="z-ai/glm-5.3:free",
+        http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
+        **({"clock": clock, "wait": getattr(clock, "wait", None)} | options),
+    )
+    return client, seen
+
+
+OK = (200, completion("hello"))
+
+
+def test_calls_are_spaced_out():
+    clock = Clock()
+    client, _ = paced_llm(clock, OK, seconds_between_calls=4)
+
+    client.complete([], tools=[])
+    client.complete([], tools=[])
+    clock.now += 3  # Work in between counts towards the pause.
+    client.complete([], tools=[])
+    clock.now += 60
+    client.complete([], tools=[])
+
+    assert clock.waits == [4, 1]
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        (429, BUSY),
+        (503, {"error": {"message": "down"}}),
+        (200, {"error": {"code": 429, "message": "busy"}}),
+        httpx2.ConnectTimeout("slow"),
+    ],
+)
+def test_a_busy_model_gets_a_pause_before_the_next_try(problem):
+    clock = Clock()
+    client, seen = paced_llm(clock, problem, problem, OK)
+
+    assert client.complete([], tools=[]).content == "hello"
+    assert clock.waits == [20, 40]
+    assert len(seen) == 3
+
+
+def test_a_longer_pause_is_used_when_asked_for():
+    clock = Clock()
+    busy = {"error": {"code": 429, "metadata": {"headers": {"Retry-After": "90"}}}}
+    client, _ = paced_llm(clock, (429, busy), OK)
+
+    client.complete([], tools=[])
+
+    assert clock.waits == [90]
+
+
+def test_after_giving_up_the_next_call_waits_too():
+    clock = Clock()
+    client, seen = paced_llm(clock, (429, BUSY))
+
+    with pytest.raises(LLMRateLimited, match="rate limit was reached"):
+        client.complete([], tools=[])
+    assert len(seen) == 3
+    clock.waits.clear()
+    with pytest.raises(LLMRateLimited):
+        client.complete([], tools=[])
+
+    assert clock.waits[0] == 60
+
+
+def test_no_calls_are_made_once_the_daily_limit_is_used_up():
+    clock = Clock()
+    reset = str(int((time.time() + 3 * 3600) * 1000))
+    headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset}
+    used_up = {"error": {"code": 429, "metadata": {"headers": headers}}}
+    client, seen = paced_llm(clock, (429, used_up), OK)
+
+    for _ in range(2):
+        with pytest.raises(LLMRateLimited, match="used up; try again after .* UTC"):
+            client.complete([], tools=[])
+    assert len(seen) == 1
+    assert clock.waits == []
+
+    clock.now += 3 * 3600 + 1
+    assert client.complete([], tools=[]).content == "hello"
+
+
+@pytest.mark.parametrize("value", ["soon", "nan", "inf", "-5", ""])
+def test_a_strange_retry_time_is_ignored(value):
+    clock = Clock()
+    busy = {"error": {"code": 429, "metadata": {"headers": {"Retry-After": value}}}}
+    client, _ = paced_llm(clock, (429, busy), OK)
+
+    client.complete([], tools=[])
+
+    assert clock.waits == [20]
+
+
+def test_a_refused_request_is_not_tried_again():
+    clock = Clock()
+    client, seen = paced_llm(clock, (401, {"error": {"message": "bad key"}}))
+
+    with pytest.raises(LLMError):
+        client.complete([], tools=[])
+
+    assert len(seen) == 1
+
+
+def test_stopping_the_app_ends_a_real_pause():
+    """Uses the real clock and the real wait."""
+    client, seen = paced_llm(time.monotonic, (429, BUSY))
+    threading.Timer(0.2, lambda: client.stopping.set()).start()
+    started = time.monotonic()
+
+    with pytest.raises(LLMInterrupted, match="the app was stopped"):
+        client.complete([], tools=[])
+
+    assert time.monotonic() - started < 5
+    assert len(seen) == 1

@@ -37,6 +37,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         # Start anyway: /ready reports the problem, and the cleanup runs at the next start.
         logger.error("startup cleanup skipped: database unavailable")
     app.state.worker = RunWorker()  # After the cleanup, so it can't close a new run.
+    if app.state.llm is not None:
+        app.state.llm.stopping = app.state.worker.stopping  # Stopping the app ends a pause.
     yield
     app.state.worker.stop()  # First: its job still uses everything closed below.
     app.state.github.close()
@@ -52,7 +54,11 @@ github_token = settings.github_token.get_secret_value() if settings.github_token
 app.state.github = GitHubClient(token=github_token)
 app.state.checkout_dir = settings.checkout_dir
 app.state.llm = (
-    LLMClient(api_key=settings.openrouter_api_key.get_secret_value(), model=settings.llm_model)
+    LLMClient(
+        api_key=settings.openrouter_api_key.get_secret_value(),
+        model=settings.llm_model,
+        seconds_between_calls=settings.llm_seconds_between_calls,
+    )
     if settings.openrouter_api_key
     else None  # The app still starts; only triage needs a key.
 )

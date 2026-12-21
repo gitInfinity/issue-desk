@@ -98,3 +98,11 @@ def test_llm_call_limit_is_eight_unless_changed(monkeypatch):
     assert Settings(_env_file=None).max_llm_calls == 8
     monkeypatch.setenv("MAX_LLM_CALLS", "3")
     assert Settings(_env_file=None).max_llm_calls == 3
+
+
+@pytest.mark.parametrize("value", ["-1", "61", "nan"])
+def test_pause_between_llm_calls_must_be_sensible(monkeypatch, value):
+    monkeypatch.setenv("LLM_SECONDS_BETWEEN_CALLS", value)
+
+    with pytest.raises(ValidationError, match="llm_seconds_between_calls"):
+        Settings(_env_file=None)

@@ -83,6 +83,9 @@ These issues belong to the sandbox repo, which we will write to match them.
 - **One category per issue.** If an issue is both a bug and a duplicate, `duplicate` wins.
 - **Every run is capped** at 8 LLM calls. The limit is configurable. The last two can only submit an
   answer, so a run doesn't spend its whole allowance looking around.
+- **LLM calls are paced.** Calls start at least 4 seconds apart (configurable). When the model is busy we
+  pause 20 and then 40 seconds, or longer if asked, and then give up. The next run waits a minute first.
+  When the daily limit is used up, runs fail at once, with the time to try again, instead of calling.
 
 ## Logging
 

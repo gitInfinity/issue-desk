@@ -16,3 +16,4 @@
 - Run each changed test file on its own as well as in the full suite, because an earlier file can hide missing setup.
 - Before building a screen or feature, agree on how much of the workflow it covers, because a part was built when the whole was wanted.
 - Run the tests with `.env` filled in too, because tests that passed without keys were loading the real ones.
+- Before relying on a free model, have it finish one real issue, because one that calls tools correctly may still never submit an answer.

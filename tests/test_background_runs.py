@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 from datetime import UTC, datetime
 
 import httpx2
@@ -12,7 +13,7 @@ from sqlalchemy import insert, select, text
 from triage_agent.api.dependencies import get_checkout_updater, get_github
 from triage_agent.clients.git import Checkout
 from triage_agent.clients.github import GitHubClient
-from triage_agent.clients.llm import LLMReply, ToolCall
+from triage_agent.clients.llm import LLMClient, LLMReply, ToolCall
 from triage_agent.core.logging_config import request_id
 from triage_agent.main import app
 from triage_agent.models import Issue, Repository, TriageRun
@@ -163,3 +164,25 @@ def test_stopping_the_app_closes_runs_before_the_next_llm_call(issue_ids, app_st
         rows = db.execute(select(TriageRun.status, TriageRun.error)).all()
     assert [tuple(row) for row in rows] == [("failed", "RunInterrupted: the app was stopped")] * 2
     assert llm.calls == 1
+
+
+@pytest.mark.integration
+def test_stopping_the_app_ends_a_pause_for_a_busy_model(issue_ids, app_state):
+    asked = threading.Event()
+
+    def busy(request):
+        asked.set()
+        return httpx2.Response(429, json={"error": {"code": 429, "message": "busy"}})
+
+    http_client = httpx2.Client(transport=httpx2.MockTransport(busy))
+    app_state("llm", LLMClient("sk-or-example", "x:free", http_client=http_client))
+    with TestClient(app) as client:
+        client.post(f"/issues/{issue_ids[0]}/triage-runs")
+        assert asked.wait(WAIT)
+        started = time.monotonic()
+
+    assert time.monotonic() - started < 10  # The pause itself is 20 seconds.
+    with app.state.engine.connect() as db:
+        assert db.execute(select(TriageRun.error)).scalar_one() == (
+            "LLMInterrupted: the app was stopped"
+        )

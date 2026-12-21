@@ -172,7 +172,11 @@ def main(argv: list[str] | None = None, print_: Callable[[str], None] = print) -
     if not args.report:
         if settings.openrouter_api_key is None:
             raise SystemExit("set OPENROUTER_API_KEY in .env first")
-        llm = LLMClient(settings.openrouter_api_key.get_secret_value(), settings.llm_model)
+        llm = LLMClient(
+            settings.openrouter_api_key.get_secret_value(),
+            settings.llm_model,
+            seconds_between_calls=settings.llm_seconds_between_calls,
+        )
         checkout = update_checkout(settings.checkout_dir, OWNER, NAME)
         run(llm, github, checkout, issues, picked, results_path, settings.max_llm_calls)
     numbers = {number for number, _ in picked}

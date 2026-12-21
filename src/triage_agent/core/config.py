@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     llm_model: str = "z-ai/glm-5.3:free"
     # A run stops after this many LLM calls. The free limit is 50 a day for all runs together.
     max_llm_calls: int = Field(8, ge=1, le=20)
+    # The shortest time between two LLM calls. The free limit is 20 a minute.
+    llm_seconds_between_calls: float = Field(4, ge=0, le=60)
 
     # Needed to approve or reject actions. Send it in the X-Approval-Key header. Without it,
     # nobody can approve, so nothing can ever change on GitHub.
