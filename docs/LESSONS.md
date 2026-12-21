@@ -14,4 +14,5 @@
 - Never monkeypatch `app.state` (it keeps values outside `__dict__`); use the `app_state` fixture.
 - Call every new outside endpoint once for real (read-only) before trusting a fake of it, and make the fake behave like the real one.
 - Run each changed test file on its own as well as in the full suite, because an earlier file can hide missing setup.
+- Before building a screen or feature, agree on how much of the workflow it covers, because a part was built when the whole was wanted.
 - Run the tests with `.env` filled in too, because tests that passed without keys were loading the real ones.

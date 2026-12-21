@@ -18,8 +18,7 @@ uv run alembic upgrade head
 uv run uvicorn triage_agent.main:app
 ```
 
-Open <http://127.0.0.1:8000/docs> to use the API from your browser. There is no login, so don't make the
-port reachable from other computers.
+Open <http://127.0.0.1:8000>. There is no login, so don't make the port reachable from other computers.
 
 `.env.example` explains every setting. What you need depends on how far you want to go:
 
@@ -33,6 +32,19 @@ port reachable from other computers.
 Restart the app after changing `.env`.
 
 ## Triage an issue
+
+1. Paste a link to a public GitHub issue on the desk and choose **Triage issue**.
+2. Follow the agent while it works. Runs happen one at a time and can take a few minutes.
+3. Read each draft next to the evidence, then approve or reject it. The page asks for your
+   `APPROVAL_KEY`.
+4. Send an approved draft to GitHub. This only works for the sandbox repository.
+
+**Repositories** lists the issues you have copied from GitHub, and **History**, under each issue, shows
+who did what.
+
+## Use the API instead
+
+Everything above is also in the API, at <http://127.0.0.1:8000/docs>:
 
 1. `POST /repositories` with `{"owner": "encode", "name": "httpx"}`
 2. `POST /repositories/{repository_id}/issues/{number}/fetch` copies an issue from GitHub.

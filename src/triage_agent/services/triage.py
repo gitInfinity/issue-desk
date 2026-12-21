@@ -13,7 +13,7 @@ from triage_agent.clients.git import Checkout, GitError
 from triage_agent.clients.github import GitHubClient, GitHubError
 from triage_agent.clients.llm import LLMClient, LLMError
 from triage_agent.core.logging_config import error_chain, log_work
-from triage_agent.models import Issue, Repository, RunStep, TriageRun
+from triage_agent.models import Issue, ProposedAction, Repository, RunStep, TriageRun
 from triage_agent.services.actions import draft_actions
 from triage_agent.services.runs import complete_run, create_run, fail_run, start_run
 
@@ -125,6 +125,32 @@ def step_recorder(session: Session, run_id: int) -> Callable[..., None]:
 
 def get_run(session: Session, run_id: int) -> TriageRun | None:
     return session.get(TriageRun, run_id)
+
+
+def list_runs(
+    session: Session, limit: int, before: int | None = None, repository_id: int | None = None
+) -> list[tuple[TriageRun, Issue, Repository, list[ProposedAction]]]:
+    """Newest first, each with its issue, repository and drafts. `before` is a run ID."""
+    query = (
+        select(TriageRun, Issue, Repository)
+        .join(Issue, TriageRun.issue_id == Issue.id)
+        .join(Repository, Issue.repository_id == Repository.id)
+        .order_by(TriageRun.id.desc())
+        .limit(limit)
+    )
+    if before is not None:
+        query = query.where(TriageRun.id < before)
+    if repository_id is not None:
+        query = query.where(Issue.repository_id == repository_id)
+    rows = session.execute(query).all()
+
+    # One query for every run's drafts, instead of one query per run.
+    drafts: dict[int, list[ProposedAction]] = {run.id: [] for run, _, _ in rows}
+    for action in session.scalars(
+        select(ProposedAction).where(ProposedAction.run_id.in_(drafts)).order_by(ProposedAction.id)
+    ):
+        drafts[action.run_id].append(action)
+    return [(run, issue, repository, drafts[run.id]) for run, issue, repository in rows]
 
 
 def list_steps(session: Session, run_id: int) -> list[RunStep]:

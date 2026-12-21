@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Issue Desk</title>
+    <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/static/app.css">
+    <script type="module" src="/static/app.js"></script>
+  </head>
+  <body>
+    <header class="band masthead">
+      <a class="name" href="#/">Issue Desk</a>
+      <nav aria-label="Main">
+        <a href="#/" data-nav="desk">Desk</a>
+        <a href="#/repositories" data-nav="repositories">Repositories</a>
+      </nav>
+    </header>
+
+    <main id="view" tabindex="-1"></main>
+
+    <p id="announce" class="visually-hidden" role="status"></p>
+
+    <dialog id="key-dialog" aria-labelledby="key-title">
+      <form id="key-form">
+        <h2 id="key-title">Enter your approval key</h2>
+        <p>It's the <code>APPROVAL_KEY</code> in your <code>.env</code> file. This page forgets it when you reload.</p>
+        <label for="key">Approval key</label>
+        <input id="key" type="password" autocomplete="off" required aria-describedby="key-error">
+        <p id="key-error" class="status" role="alert"></p>
+        <div class="buttons">
+          <button id="key-submit" class="primary" type="submit">Continue</button>
+          <button id="key-cancel" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="buttons">
+        <button id="confirm-yes" class="primary" type="button"></button>
+        <button id="confirm-no" type="button">Cancel</button>
+      </div>
+    </dialog>
+
+    <noscript><p class="page">Issue Desk needs JavaScript. You can also use the <a href="/docs">API docs</a>.</p></noscript>
+  </body>
+</html>

@@ -58,6 +58,12 @@
 **Milestone 8: eval** (built, not yet run with a real LLM)
 - [x] `uv run python -m triage_agent.evaluate`: 40 labeled `httpx` issues, labels hidden from the model, continues after the daily limit
 
+**Web interface** (added to the scope on 2026-12-20; tried with a scripted LLM and a pretend GitHub)
+- [x] Desk: hand in an issue by its link, and see every issue with its drafts and what is switched off
+- [x] Issue: follow the agent live, approve, reject and send drafts next to the evidence, read the history
+- [x] Repositories: add one, get its issues, start a triage
+- [x] `GET /triage-runs` (runs with their issue and drafts) and `GET /setup` (what is switched on)
+
 ## Next
 
 Everything in the spec is built. What is left needs your accounts and keys:

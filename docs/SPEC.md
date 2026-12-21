@@ -1,6 +1,6 @@
 # Spec: developer triage agent (v1)
 
-Status: approved 2026-12-16
+Status: approved 2026-12-16. The web interface was added to the scope on 2026-12-20.
 
 ## Problem
 
@@ -11,7 +11,8 @@ posted.
 
 ## Users
 
-One maintainer, running the system locally and using the HTTP API through FastAPI's `/docs` page.
+One maintainer, running the system locally and using the web interface at `/`. Everything it does goes
+through the same HTTP API, which can also be used from FastAPI's `/docs` page.
 There is no login in v1, so the API must only listen on localhost.
 
 ## What it does
@@ -75,6 +76,10 @@ These issues belong to the sandbox repo, which we will write to match them.
   sandbox repo, is used only by the code that carries out approved actions.
 - **Only public data goes to the LLM.** Some free models may keep or train on prompts. Every run first
   checks that the repository is public, and fails if GitHub doesn't clearly say so.
+- **The web interface shows untrusted text only as text**, never as HTML or rendered Markdown, so a draft
+  can't run code there and nothing in it is hidden. It shows everything an approval covers.
+- **Sending is a separate step.** Approving a draft never sends it, and the web interface asks again before
+  it sends one.
 - **One category per issue.** If an issue is both a bug and a duplicate, `duplicate` wins.
 - **Every run is capped** at 8 LLM calls. The limit is configurable.
 
@@ -99,12 +104,13 @@ Every increment that adds behavior also adds its logs, using Python's standard `
 | One named `:free` model, set in config | Runs can be compared; the `openrouter/free` router may pick a different model each time | We handle outages ourselves |
 | Refuse any model that isn't free | OpenRouter bills a fallback to a paid model | No automatic rescue by a paid model |
 | Search code in a local checkout, not GitHub's code search | No search rate limit, and each run is tied to one commit | We manage a local copy |
+| The web interface is plain HTML, CSS and JavaScript, served by the app | No build step, no new dependency, and one thing to start | We write small things a framework would provide |
 | A fix-plan PR adds only a Markdown document | Exercises approve, push and open PR without running generated code | The agent doesn't fix code |
 
 ## Out of scope for v1
 
-Merging, closing issues, agent-written code, webhooks, multiple users, a web interface, private
-repositories, and agent frameworks.
+Merging, closing issues, agent-written code, webhooks, multiple users, private repositories, and
+agent frameworks.
 
 ## Facts that will go out of date (checked 2026-12-16)
 

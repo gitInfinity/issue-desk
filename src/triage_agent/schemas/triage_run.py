@@ -3,6 +3,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+RunStatus = Literal["queued", "running", "completed", "failed"]
+
 
 class RunStepResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -33,12 +35,34 @@ class ProposedActionResponse(BaseModel):
     created_at: datetime
 
 
+class TriageRunSummary(BaseModel):
+    """One run in a list: which issue it is about, and where its drafts stand. No steps."""
+
+    id: int
+    status: RunStatus
+    category: str | None
+    confidence: float | None
+    duplicate_of_number: int | None
+    error: str | None
+    created_at: datetime
+    repository_id: int
+    repository: str  # owner/name
+    actions_allowed: bool
+    issue_id: int
+    issue_number: int
+    issue_title: str
+    actions: list[ProposedActionResponse]
+
+
 class TriageRunResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     issue_id: int
-    status: Literal["queued", "running", "completed", "failed"]
+    # The issue as the agent read it. It may have been edited on GitHub since.
+    issue_title: str
+    issue_body: str | None
+    status: RunStatus
     commit_sha: str | None
     model: str | None
     category: str | None

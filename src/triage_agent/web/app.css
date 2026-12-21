@@ -1,0 +1,264 @@
+/* A desk with carbon-copy forms on it. Paper has square corners, and its colour says where a draft
+   stands. Things you press or fill in have rounded corners. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/static/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+:root {
+  --canary: #ffe98a;
+  --white: #ffffff;
+  --pink: #f7b9c4;
+  --green: #bfe3b4;
+  --goldenrod: #f2b04a;
+  --carbon: #27307a;
+  --desk: #c5cfcc;
+  --line: rgb(39 48 122 / 0.28);
+  --edge: clamp(1rem, 4vw, 3.5rem);
+}
+
+[data-sheet="canary"] { --sheet: var(--canary); }
+[data-sheet="white"] { --sheet: var(--white); }
+[data-sheet="pink"] { --sheet: var(--pink); }
+[data-sheet="green"] { --sheet: var(--green); }
+[data-sheet="goldenrod"] { --sheet: var(--goldenrod); }
+
+/* ---- Basics */
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--desk);
+  color: var(--carbon);
+  font: 400 1rem/1.5 "Archivo", "Arial", sans-serif;
+}
+
+h1, h2, h3, p, ul, ol, dl, dd, pre { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+a { color: inherit; text-underline-offset: 0.2em; }
+code { font: inherit; font-weight: 700; }
+h1 { font-size: clamp(1.75rem, 1.2rem + 2vw, 2.75rem); font-weight: 800; font-stretch: 112%; line-height: 1.1; text-wrap: balance; overflow-wrap: anywhere; }
+h2 { font-size: 1.375rem; font-weight: 780; font-stretch: 106%; line-height: 1.25; overflow-wrap: anywhere; }
+:focus-visible { outline: 3px solid var(--carbon); outline-offset: 3px; }
+main:focus { outline: none; }
+
+.page { max-width: 88rem; padding: 2.5rem var(--edge) 5rem; }
+.text { max-width: 70ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.status { margin-top: 0.75rem; font-weight: 650; overflow-wrap: anywhere; }
+.status:empty { display: none; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- Things you press or fill in */
+
+label { display: block; font-weight: 650; }
+
+input, textarea, select {
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  border: 2px solid var(--carbon);
+  border-radius: 6px;
+  background: var(--white);
+  color: var(--carbon);
+  font: inherit;
+}
+label + input, label + textarea, label + select, label + .inline { margin-top: 0.375rem; }
+textarea { min-height: 4.5rem; resize: vertical; }
+::placeholder { color: var(--carbon); opacity: 0.6; }
+
+button {
+  padding: 0.625rem 1.25rem;
+  border: 2px solid var(--carbon);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--carbon);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover { box-shadow: inset 0 0 0 1px currentcolor; }
+button.primary { background: var(--carbon); color: var(--white); }
+button:disabled { opacity: 0.6; cursor: progress; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+.inline { display: flex; gap: 0.5rem; }
+
+/* ---- The carbon band across the top */
+
+.band { background: var(--carbon); color: var(--white); }
+.band :focus-visible { outline-color: var(--canary); }
+
+.masthead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 2rem; padding: 1.25rem var(--edge); }
+.masthead a { text-decoration: none; }
+.masthead a:hover { text-decoration: underline; }
+.masthead .name { font-size: 1.25rem; font-weight: 800; font-stretch: 122%; }
+.masthead nav { display: flex; gap: 1.5rem; }
+.masthead [aria-current] { font-weight: 750; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 0.45em; }
+
+.intake { padding: clamp(1.5rem, 4vw, 3.5rem) var(--edge) clamp(2rem, 5vw, 4rem); }
+.intake form { max-width: 56rem; }
+.intake h1 { font-size: clamp(2rem, 1rem + 4.2vw, 4.25rem); font-stretch: 118%; line-height: 1.02; }
+.intake label { font-weight: inherit; }
+.intake-row { display: flex; gap: 0.75rem; margin-top: 1.75rem; }
+.intake-row input { padding: 0.875rem 1rem; border-color: var(--white); font-size: 1.125rem; }
+.intake-row button.primary { padding-inline: 1.75rem; border-color: var(--canary); background: var(--canary); color: var(--carbon); font-size: 1.125rem; }
+
+/* ---- Desk */
+
+.missing { max-width: 56rem; margin-bottom: 3rem; padding: 1.25rem 1.5rem; border: 2px solid var(--carbon); border-radius: 6px; }
+.missing h2 { font-size: 1.125rem; }
+.missing dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin-top: 0.75rem; }
+.missing dd { font-weight: 700; overflow-wrap: anywhere; }
+
+.piles section + section, .piles section + button { margin-top: 3.5rem; }
+.piles section > p { max-width: 65ch; margin-top: 0.5rem; }
+
+.case { display: grid; grid-template-columns: minmax(14rem, 24rem) minmax(0, 1fr); gap: 1rem 2.5rem; padding: 1.5rem 0; border-bottom: 1px solid var(--line); }
+.case-title h3 { font-size: 1.0625rem; font-weight: 680; line-height: 1.35; overflow-wrap: anywhere; }
+.case-title a { text-decoration: none; }
+.case-title a:hover { text-decoration: underline; }
+.case-title p { font-size: 0.9375rem; font-stretch: 90%; }
+
+.slips { display: flex; flex-wrap: wrap; gap: 1rem; }
+.slip {
+  display: flex;
+  flex-direction: column;
+  width: 14rem;
+  height: 8.25rem;
+  padding: 0.75rem 0.875rem;
+  background: var(--sheet);
+  font-size: 0.875rem;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: transform 140ms ease-out;
+}
+.slip:hover, .slip:focus-visible { transform: translateY(-5px); }
+.slip strong { font-size: 1rem; font-weight: 750; }
+.slip-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+.slip-state { margin-top: auto; font-weight: 650; font-stretch: 90%; }
+
+/* ---- One issue */
+
+.case-header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 2rem; align-items: start; }
+.case-header h1 { max-width: 26ch; }
+.case-header p { grid-column: 1; }
+.case-header .again { grid-column: 2; grid-row: 1 / span 2; max-width: 18rem; }
+
+.case-body { display: grid; grid-template-columns: minmax(0, 46rem) minmax(17rem, 1fr); gap: 2.5rem 4rem; align-items: start; margin-top: 2.5rem; }
+
+/* Index tabs, joined to the sheet they belong to. */
+.tabs ul { display: flex; flex-wrap: wrap; gap: 0 0.375rem; align-items: flex-end; }
+.tabs a { display: block; padding: 0.5rem 1.125rem 0.5rem; background: var(--sheet); font-weight: 700; line-height: 1.3; text-decoration: none; }
+.tabs a:hover { text-decoration: underline; }
+.tabs a[aria-current] { padding-top: 0.875rem; }
+.tabs a:not([aria-current]) { box-shadow: inset 0 -2px 0 var(--desk); }
+.tabs span { display: block; font-size: 0.8125rem; font-weight: 450; font-stretch: 90%; }
+.tabs a:focus-visible { position: relative; z-index: 3; outline-offset: -5px; }
+
+.stack { position: relative; margin: 0 14px 2.25rem 0; }
+.stack[data-status="pending"]::before, .stack[data-status="pending"]::after { content: ""; position: absolute; inset: 0; }
+.stack[data-status="pending"]::before { background: var(--pink); transform: translate(14px, 14px); }
+.stack[data-status="pending"]::after { background: var(--white); transform: translate(7px, 7px); }
+
+.sheet { position: relative; z-index: 1; min-height: 14rem; padding: 1.5rem 1.75rem 2rem; background: var(--sheet); }
+.state { padding-bottom: 0.75rem; border-bottom: 2px dashed var(--line); font-weight: 700; }
+.sheet dl { margin-top: 1.25rem; }
+.sheet dt { font-size: 0.875rem; font-stretch: 88%; }
+.sheet dd + dt { margin-top: 1.25rem; }
+.exact { max-width: 70ch; font-size: 1.0625rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.label { font-size: 1.5rem; font-weight: 650; line-height: 1.35; }
+
+/* A decision lifts the top sheet off. The copy underneath has the colour of what was decided. */
+.lifted { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; animation: lift 520ms cubic-bezier(0.5, 0, 0.8, 0.4) forwards; }
+@keyframes lift {
+  65% { opacity: 1; } /* Solid until it is nearly gone, so two texts never mix. */
+  to { transform: translate(-6%, -115%) rotate(-5deg); opacity: 0; }
+}
+
+.decision > p { margin-top: 0.75rem; }
+.decision > .buttons:first-child { margin-top: 0; }
+.onward { font-weight: 700; }
+
+.work > h2 + p { margin-top: 0.25rem; }
+.work > p + p { margin-top: 0.75rem; }
+.log { margin-top: 0.75rem; }
+.work > .log { margin-top: 1.5rem; }
+.log li { border-top: 1px solid var(--line); }
+.log p { padding: 0.5rem 0; }
+summary { padding: 0.5rem 0; cursor: pointer; overflow-wrap: anywhere; }
+pre {
+  max-height: 20rem;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  overflow: auto;
+  background: rgb(255 255 255 / 0.55);
+  font: 0.8125rem/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.evidence { font-size: 0.9375rem; }
+.evidence h2 { font-size: 1.125rem; }
+.evidence section + section { margin-top: 2rem; }
+.evidence h2 + .text, .evidence p + .text { margin-top: 0.5rem; }
+
+.history { margin-top: 3rem; border-top: 2px solid var(--carbon); }
+.history > summary { padding: 0.875rem 0; font-size: 1.125rem; font-weight: 750; }
+.history li { display: grid; grid-template-columns: 13rem 8rem minmax(0, 1fr); gap: 0 1.5rem; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.9375rem; }
+.history .extra { display: block; overflow-wrap: anywhere; font-weight: 650; }
+
+/* ---- Repositories */
+
+.repositories { display: grid; grid-template-columns: minmax(13rem, 18rem) minmax(0, 1fr); gap: 2.5rem 4rem; align-items: start; margin-top: 2.5rem; }
+.repository-list li + li { margin-top: 0.25rem; }
+.repository-list a { display: block; padding: 0.5rem 0.75rem; border-radius: 6px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.repository-list a:hover { text-decoration: underline; }
+.repository-list a[aria-current] { background: var(--carbon); color: var(--white); }
+.repository-list ul:not(:empty) { margin-bottom: 2rem; }
+
+.tools { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; margin: 1.5rem 0; }
+.tools form { max-width: 24rem; }
+.tools select { min-width: 8rem; }
+.issues > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1.5rem; align-items: start; padding: 0.625rem 0; border-top: 1px solid var(--line); }
+.issues summary { font-weight: 650; }
+.issues details p { margin: 0 0 0.75rem; }
+.issues .status { grid-column: 1 / -1; margin: 0 0 0.5rem; }
+.issue-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 1.25rem; }
+.issue-actions button { padding: 0.375rem 0.875rem; }
+
+/* ---- Dialogs */
+
+dialog { width: min(29rem, calc(100vw - 2rem)); padding: 1.75rem; border: 2px solid var(--carbon); border-radius: 6px; background: var(--white); color: var(--carbon); }
+dialog::backdrop { background: rgb(39 48 122 / 0.45); }
+dialog h2 + p { margin: 0.5rem 0 1.25rem; overflow-wrap: anywhere; }
+
+/* ---- Smaller screens */
+
+@media (max-width: 64rem) {
+  .case-body { grid-template-columns: minmax(0, 46rem); }
+  .case { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 46rem) {
+  .page { padding-top: 1.75rem; }
+  .intake-row { flex-direction: column; }
+  .case-header, .repositories { grid-template-columns: minmax(0, 1fr); }
+  .case-header .again { grid-column: 1; grid-row: auto; margin-top: 0.5rem; }
+  .slips > li { flex: 1 1 100%; }
+  .slip { width: 100%; height: auto; min-height: 6rem; }
+  .slip-text { margin-bottom: 0.5rem; -webkit-line-clamp: 2; }
+  .sheet { padding: 1.25rem 1.25rem 1.75rem; }
+  .tabs a { padding-inline: 0.75rem; }
+  .history li { grid-template-columns: minmax(0, 1fr); }
+  .missing dl { grid-template-columns: minmax(0, 1fr); }
+  .missing dd + dt { margin-top: 0.5rem; }
+  .issues > li { grid-template-columns: minmax(0, 1fr); }
+  .issue-actions { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slip { transition: none; }
+}

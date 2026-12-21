@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy.orm import Session
 
 from triage_agent.api.dependencies import (
@@ -22,12 +22,14 @@ from triage_agent.schemas.triage_run import (
     ProposedActionResponse,
     RunStepResponse,
     TriageRunResponse,
+    TriageRunSummary,
 )
 from triage_agent.services.actions import list_actions
 from triage_agent.services.history import get_history
 from triage_agent.services.triage import (
     CheckoutUpdater,
     get_run,
+    list_runs,
     list_steps,
     perform_run,
     queue_run,
@@ -77,6 +79,35 @@ def post_triage_run(
 
     worker.submit(job)
     return run_response(session, run)
+
+
+@router.get("/triage-runs")
+def get_triage_runs(
+    session: Annotated[Session, Depends(get_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    before: Annotated[int | None, Query(gt=0, description="Only runs older than this ID.")] = None,
+    repository_id: Annotated[int | None, Query(gt=0)] = None,
+) -> list[TriageRunSummary]:
+    """List runs with their drafts, newest first. For the next page, send the last ID as before."""
+    return [
+        TriageRunSummary(
+            id=run.id,
+            status=run.status,
+            category=run.category,
+            confidence=run.confidence,
+            duplicate_of_number=run.duplicate_of_number,
+            error=run.error,
+            created_at=run.created_at,
+            repository_id=repository.id,
+            repository=f"{repository.owner}/{repository.name}",
+            actions_allowed=repository.actions_allowed,
+            issue_id=issue.id,
+            issue_number=issue.number,
+            issue_title=run.issue_title,  # As the agent read it, like the drafts.
+            actions=[ProposedActionResponse.model_validate(a) for a in actions],
+        )
+        for run, issue, repository, actions in list_runs(session, limit, before, repository_id)
+    ]
 
 
 @router.get("/triage-runs/{run_id}", responses={404: {"model": ErrorResponse}})

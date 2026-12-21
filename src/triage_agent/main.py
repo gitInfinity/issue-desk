@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from triage_agent.api import actions, health, repositories, triage_runs
+from triage_agent.api import actions, health, pages, repositories, triage_runs
 from triage_agent.api.errors import add_error_handlers
 from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.github_writer import GitHubWriter
@@ -71,3 +71,5 @@ app.include_router(health.router)
 app.include_router(repositories.router)
 app.include_router(triage_runs.router)
 app.include_router(actions.router)
+app.include_router(pages.router)
+app.mount("/static", pages.static_files, name="static")
