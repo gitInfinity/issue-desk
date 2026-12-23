@@ -38,6 +38,7 @@ def not_found_on_github(request: Request, error: Exception) -> JSONResponse:
 
 def github_rate_limited(request: Request, error: Exception) -> JSONResponse:
     """Our limit at GitHub, not the caller's limit with us, so 503 rather than 429."""
+    assert isinstance(error, GitHubRateLimited)  # Registered only for this error.
     headers = {"Retry-After": str(error.retry_after)} if error.retry_after else None
     return error_response(503, "GitHub's rate limit was reached. Try again later.", headers)
 
@@ -51,8 +52,9 @@ def log_refusal(error: Exception) -> None:
     logger.warning("refused: %s", error_chain(error))
 
 
-async def invalid_input(request: Request, error: RequestValidationError) -> JSONResponse:
+async def invalid_input(request: Request, error: Exception) -> JSONResponse:
     """FastAPI's usual 422 answer. We log which fields were wrong, never what was sent."""
+    assert isinstance(error, RequestValidationError)  # Registered only for this error.
     problems = [f"{'.'.join(map(str, e['loc']))}: {e['type']}" for e in error.errors()]
     logger.warning("invalid input: %r", problems)
     return await request_validation_exception_handler(request, error)
