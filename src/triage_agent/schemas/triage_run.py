@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 RunStatus = Literal["queued", "running", "completed", "failed"]
+ActionStatus = Literal["pending", "approved", "rejected", "executing", "succeeded", "failed"]
 
 
 class RunStepResponse(BaseModel):
@@ -27,7 +28,7 @@ class ProposedActionResponse(BaseModel):
     run_id: int
     action_type: Literal["add_labels", "post_reply", "open_fix_plan_pr"]
     payload: dict[str, Any]
-    status: Literal["pending", "approved", "rejected", "executing", "succeeded", "failed"]
+    status: ActionStatus
     decided_by: str | None
     decided_at: datetime | None
     result_url: str | None

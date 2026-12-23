@@ -29,6 +29,14 @@ NO_MATCHES = (
 )
 
 
+def describe(error: ValidationError, whole: str) -> str:
+    """What was wrong, field by field, without echoing the input. `whole` names the top level."""
+    return "; ".join(
+        f"{'.'.join(map(str, e['loc'])) or whole}: {e['msg']}"
+        for e in error.errors(include_input=False)
+    )
+
+
 class ToolArgs(BaseModel):
     # Say so when the LLM uses an option we don't have. Ignoring it would give misleading results.
     model_config = ConfigDict(extra="forbid")
@@ -145,11 +153,7 @@ class ToolBox:
         try:
             parsed = tool.arguments.model_validate(json.loads(arguments or "{}"))
         except ValidationError as error:
-            problems = "; ".join(
-                f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}"
-                for e in error.errors(include_input=False)
-            )
-            return ToolResult("", f"invalid arguments: {problems}")
+            return ToolResult("", f"invalid arguments: {describe(error, 'arguments')}")
         except (ValueError, RecursionError):  # Not JSON, or absurdly large or deeply nested.
             return ToolResult("", "arguments are not valid JSON")
         try:

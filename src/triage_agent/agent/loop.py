@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pydantic import ValidationError
 
 from triage_agent.agent.result import TriageResult
-from triage_agent.agent.tools import ToolBox
+from triage_agent.agent.tools import ToolBox, describe
 from triage_agent.clients.llm import LLMClient, LLMReply
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,11 @@ def triage(
                 try:
                     result = read_answer(tool_call.arguments, shown)
                 except ValueError as error:
-                    reason = short(error) if isinstance(error, ValidationError) else str(error)
+                    reason = (
+                        describe(error, "answer")
+                        if isinstance(error, ValidationError)
+                        else str(error)
+                    )
                     output, problem = "", f"your answer was not accepted: {reason}"
                     logger.warning("answer not accepted: %r", reason)
                 else:
@@ -194,13 +198,6 @@ def reply_as_json(reply: LLMReply) -> dict:
         "finish_reason": reply.finish_reason,
         "tool_calls": [{"name": c.name, "arguments": c.arguments} for c in reply.tool_calls],
     }
-
-
-def short(error: ValidationError) -> str:
-    return "; ".join(
-        f"{'.'.join(map(str, e['loc'])) or 'answer'}: {e['msg']}"
-        for e in error.errors(include_input=False)
-    )
 
 
 def elapsed_ms(started: float) -> int:

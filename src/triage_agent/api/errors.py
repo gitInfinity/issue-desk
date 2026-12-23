@@ -16,7 +16,7 @@ from triage_agent.api.dependencies import (
 from triage_agent.clients.github import GitHubError, GitHubRateLimited, NotFoundOnGitHub
 from triage_agent.core.logging_config import error_chain
 from triage_agent.schemas.error import ErrorResponse
-from triage_agent.services.actions import ActionNotAllowed, IssueChanged
+from triage_agent.services.actions import ActionNotAllowed, ActionNotFound, IssueChanged
 from triage_agent.services.runs import AlreadyTriaging, InvalidTransition
 
 logger = logging.getLogger(__name__)
@@ -48,8 +48,18 @@ def github_failed(request: Request, error: Exception) -> JSONResponse:
     return error_response(502, "GitHub could not be reached or failed. Try again later.")
 
 
-def log_refusal(error: Exception) -> None:
-    logger.warning("refused: %s", error_chain(error))
+def action_not_found(request: Request, error: Exception) -> JSONResponse:
+    return error_response(404, "Proposed action not found.")
+
+
+def refusal(status_code: int):
+    """A handler that logs why the request was refused, and answers with the error's message."""
+
+    def handler(request: Request, error: Exception) -> JSONResponse:
+        logger.warning("refused: %s", error_chain(error))
+        return error_response(status_code, str(error))
+
+    return handler
 
 
 async def invalid_input(request: Request, error: Exception) -> JSONResponse:
@@ -58,36 +68,6 @@ async def invalid_input(request: Request, error: Exception) -> JSONResponse:
     problems = [f"{'.'.join(map(str, e['loc']))}: {e['type']}" for e in error.errors()]
     logger.warning("invalid input: %r", problems)
     return await request_validation_exception_handler(request, error)
-
-
-def llm_not_configured(request: Request, error: Exception) -> JSONResponse:
-    log_refusal(error)
-    return error_response(503, "Triage needs an LLM: set OPENROUTER_API_KEY in .env and restart.")
-
-
-def approvals_not_configured(request: Request, error: Exception) -> JSONResponse:
-    log_refusal(error)
-    return error_response(503, "Approvals are switched off: set APPROVAL_KEY in .env and restart.")
-
-
-def sandbox_not_configured(request: Request, error: Exception) -> JSONResponse:
-    log_refusal(error)
-    return error_response(
-        503,
-        "Carrying out actions is switched off: set SANDBOX_REPOSITORY and SANDBOX_GITHUB_TOKEN "
-        "in .env and restart.",
-    )
-
-
-def action_not_allowed(request: Request, error: Exception) -> JSONResponse:
-    log_refusal(error)
-    return error_response(403, str(error))
-
-
-def conflict(request: Request, error: Exception) -> JSONResponse:
-    """409 Conflict: the request was fine, but the thing has already moved on."""
-    log_refusal(error)
-    return error_response(409, str(error))
 
 
 def unexpected_error(request: Request, error: Exception) -> JSONResponse:
@@ -103,11 +83,11 @@ def add_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(NotFoundOnGitHub, not_found_on_github)
     app.add_exception_handler(GitHubRateLimited, github_rate_limited)
     app.add_exception_handler(GitHubError, github_failed)
-    app.add_exception_handler(LLMNotConfigured, llm_not_configured)
-    app.add_exception_handler(ApprovalsNotConfigured, approvals_not_configured)
-    app.add_exception_handler(SandboxNotConfigured, sandbox_not_configured)
-    app.add_exception_handler(ActionNotAllowed, action_not_allowed)
-    app.add_exception_handler(InvalidTransition, conflict)
-    app.add_exception_handler(IssueChanged, conflict)
-    app.add_exception_handler(AlreadyTriaging, conflict)
+    app.add_exception_handler(ActionNotFound, action_not_found)
+    for error in (LLMNotConfigured, ApprovalsNotConfigured, SandboxNotConfigured):
+        app.add_exception_handler(error, refusal(503))
+    app.add_exception_handler(ActionNotAllowed, refusal(403))
+    # 409 Conflict: the request was fine, but the thing has already moved on.
+    for error in (InvalidTransition, IssueChanged, AlreadyTriaging):
+        app.add_exception_handler(error, refusal(409))
     app.add_exception_handler(Exception, unexpected_error)

@@ -123,10 +123,6 @@ def step_recorder(session: Session, run_id: int) -> Callable[..., None]:
     return record
 
 
-def get_run(session: Session, run_id: int) -> TriageRun | None:
-    return session.get(TriageRun, run_id)
-
-
 def list_runs(
     session: Session, limit: int, before: int | None = None, repository_id: int | None = None
 ) -> list[tuple[TriageRun, Issue, Repository, list[ProposedAction]]]:

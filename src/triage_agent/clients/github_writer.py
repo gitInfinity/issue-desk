@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 import httpx2
 
-from triage_agent.clients.github import API_VERSION, SAFE_NAME, GitHubError
+from triage_agent.clients.github import SAFE_NAME, GitHubError, api_client
 
 logger = logging.getLogger(__name__)
 
@@ -30,16 +30,7 @@ class GitHubWriter:
         if len(parts) != 2 or not all(SAFE_NAME.fullmatch(part) for part in parts):
             raise ValueError("repository must look like owner/name")
         self.repository = repository
-        self._http = httpx2.Client(
-            base_url="https://api.github.com",
-            headers={
-                "Accept": "application/vnd.github+json",
-                "X-GitHub-Api-Version": API_VERSION,
-                "Authorization": f"Bearer {token}",
-            },
-            timeout=10,
-            transport=transport,
-        )
+        self._http = api_client(token, transport)
 
     def close(self) -> None:
         self._http.close()

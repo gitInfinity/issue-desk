@@ -2,7 +2,7 @@
 
 import { ensureRepository, fetchIssue, getIssues, getRepositories, getRuns, getSetup, isUnfinished, startTriage } from "./api.js";
 import { button, el, fill, repeat, statusLine, whileBusy } from "./dom.js";
-import { verdict, when } from "./words.js";
+import { canSend, verdict, when } from "./words.js";
 
 export function repositoriesView(root, [id]) {
   let repositories = [];
@@ -89,7 +89,7 @@ export function repositoriesView(root, [id]) {
 
   function drawRepository(repository) {
     const full = `${repository.owner}/${repository.name}`;
-    const isSandbox = repository.actions_allowed && setup.sandbox_repository?.toLowerCase() === full.toLowerCase();
+    const isSandbox = canSend({ ...repository, repository: full }, setup);
     const filter = el(
       "select",
       { id: "state", onchange: () => ((state = filter.value), refresh()) },

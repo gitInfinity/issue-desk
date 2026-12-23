@@ -1,6 +1,6 @@
-from typing import Annotated, Literal
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path
+from fastapi import APIRouter, Depends, Path
 from sqlalchemy.orm import Session
 
 from triage_agent.api.dependencies import get_github, get_session, get_writer, require_approver
@@ -8,17 +8,11 @@ from triage_agent.clients.github import GitHubClient
 from triage_agent.clients.github_writer import GitHubWriter
 from triage_agent.schemas.action import DecisionRequest
 from triage_agent.schemas.error import ErrorResponse
-from triage_agent.schemas.triage_run import ProposedActionResponse
-from triage_agent.services.actions import (
-    ActionNotFound,
-    decide_action,
-    execute_action,
-    list_actions,
-)
+from triage_agent.schemas.triage_run import ActionStatus, ProposedActionResponse
+from triage_agent.services.actions import decide_action, execute_action, list_actions
 
 router = APIRouter(tags=["proposed actions"], responses={503: {"model": ErrorResponse}})
 
-Status = Literal["pending", "approved", "rejected", "executing", "succeeded", "failed"]
 DECISION_ERRORS = {
     401: {"model": ErrorResponse},
     404: {"model": ErrorResponse},
@@ -28,7 +22,7 @@ DECISION_ERRORS = {
 
 @router.get("/proposed-actions")
 def get_proposed_actions(
-    session: Annotated[Session, Depends(get_session)], status: Status | None = None
+    session: Annotated[Session, Depends(get_session)], status: ActionStatus | None = None
 ) -> list[ProposedActionResponse]:
     """Drafted changes, oldest first. Use status=pending to see what is waiting for approval."""
     return [ProposedActionResponse.model_validate(a) for a in list_actions(session, status)]
@@ -42,7 +36,10 @@ def approve(
     decision: DecisionRequest | None = None,
 ) -> ProposedActionResponse:
     """Approve exactly this payload. Approving doesn't carry it out yet."""
-    return decide(session, action_id, True, approver, decision)
+    note = decision.note if decision else None
+    return ProposedActionResponse.model_validate(
+        decide_action(session, action_id, True, approver, note)
+    )
 
 
 @router.post("/proposed-actions/{action_id}/reject", responses=DECISION_ERRORS)
@@ -53,7 +50,10 @@ def reject(
     decision: DecisionRequest | None = None,
 ) -> ProposedActionResponse:
     """Reject the action. It can never be carried out."""
-    return decide(session, action_id, False, approver, decision)
+    note = decision.note if decision else None
+    return ProposedActionResponse.model_validate(
+        decide_action(session, action_id, False, approver, note)
+    )
 
 
 @router.post(
@@ -72,18 +72,5 @@ def execute(
     Refused if the issue was edited after the agent read it. If GitHub fails to make the change,
     the action is returned with status "failed" and the reason in "error".
     """
-    try:
-        action = execute_action(session, action_id, github, writer, approver)
-    except ActionNotFound as error:
-        raise HTTPException(status_code=404, detail="Proposed action not found.") from error
-    return ProposedActionResponse.model_validate(action)
-
-
-def decide(session, action_id, approve, approver, decision) -> ProposedActionResponse:
-    try:
-        action = decide_action(
-            session, action_id, approve, approver, decision.note if decision else None
-        )
-    except ActionNotFound as error:
-        raise HTTPException(status_code=404, detail="Proposed action not found.") from error
+    action = execute_action(session, action_id, github, writer, approver)
     return ProposedActionResponse.model_validate(action)

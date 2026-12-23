@@ -130,6 +130,18 @@ def reading_answer(what: str) -> Generator[None]:
         raise GitHubError("GitHub sent an answer we could not read") from error
 
 
+def api_client(token: str | None, transport: httpx2.BaseTransport | None) -> httpx2.Client:
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": API_VERSION}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return httpx2.Client(
+        base_url="https://api.github.com",
+        headers=headers,
+        timeout=10,  # Seconds. Never wait forever.
+        transport=transport,
+    )
+
+
 def check_repository(owner: str, name: str) -> None:
     if not (SAFE_NAME.fullmatch(owner) and SAFE_NAME.fullmatch(name)):
         raise ValueError("not a valid repository name")
@@ -143,15 +155,7 @@ class GitHubClient:
         sleep: Callable[[float], None] = time.sleep,  # Tests pass a stand-in that doesn't wait.
     ):
         self._sleep = sleep
-        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": API_VERSION}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        self._http = httpx2.Client(
-            base_url="https://api.github.com",
-            headers=headers,
-            timeout=10,  # Seconds. Never wait forever.
-            transport=transport,
-        )
+        self._http = api_client(token, transport)
 
     def close(self) -> None:
         self._http.close()

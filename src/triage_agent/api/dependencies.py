@@ -43,7 +43,7 @@ def get_github(request: Request) -> GitHubClient:
 
 def get_llm(request: Request) -> LLMClient:
     if request.app.state.llm is None:
-        raise LLMNotConfigured()
+        raise LLMNotConfigured("Triage needs an LLM: set OPENROUTER_API_KEY in .env and restart.")
     return request.app.state.llm
 
 
@@ -57,7 +57,10 @@ def get_worker(request: Request) -> RunWorker:
 
 def get_writer(request: Request) -> GitHubWriter:
     if request.app.state.writer is None:
-        raise SandboxNotConfigured()
+        raise SandboxNotConfigured(
+            "Carrying out actions is switched off: set SANDBOX_REPOSITORY and "
+            "SANDBOX_GITHUB_TOKEN in .env and restart."
+        )
     return request.app.state.writer
 
 
@@ -71,7 +74,9 @@ def require_approver(
     """The approver's name, if the request carries the right key. The key is never logged."""
     expected = request.app.state.approval_key
     if expected is None:
-        raise ApprovalsNotConfigured()
+        raise ApprovalsNotConfigured(
+            "Approvals are switched off: set APPROVAL_KEY in .env and restart."
+        )
     # compare_digest takes as long for a near miss as for a wild guess, so timing reveals nothing.
     if x_approval_key is None or not secrets.compare_digest(
         x_approval_key.encode(), expected.get_secret_value().encode()

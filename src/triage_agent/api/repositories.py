@@ -10,7 +10,7 @@ from triage_agent.schemas.error import ErrorResponse
 from triage_agent.schemas.issue import IssueResponse, IssueState
 from triage_agent.schemas.repository import RepositoryRequest, RepositoryResponse
 from triage_agent.services.issues import fetch_issue, list_issues
-from triage_agent.services.repositories import add_repository, get_repository, list_repositories
+from triage_agent.services.repositories import add_repository, list_repositories
 
 router = APIRouter(tags=["repositories"], responses={503: {"model": ErrorResponse}})
 
@@ -63,7 +63,7 @@ def post_fetch_issue(
 
 
 def find_repository(session: Session, repository_id: int) -> Repository:
-    repository = get_repository(session, repository_id)
+    repository = session.get(Repository, repository_id)
     if repository is None:
         raise HTTPException(status_code=404, detail="Repository not found.")
     return repository

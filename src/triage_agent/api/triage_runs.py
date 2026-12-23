@@ -28,7 +28,6 @@ from triage_agent.services.actions import list_actions
 from triage_agent.services.history import get_history
 from triage_agent.services.triage import (
     CheckoutUpdater,
-    get_run,
     list_runs,
     list_steps,
     perform_run,
@@ -130,7 +129,7 @@ def get_run_history(
 
 
 def find_run(session: Session, run_id: int) -> TriageRun:
-    run = get_run(session, run_id)
+    run = session.get(TriageRun, run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Triage run not found.")
     return run
