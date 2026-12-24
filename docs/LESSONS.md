@@ -10,6 +10,7 @@
 - In test helpers, take every field only as an override (`defaults | changes`), never also as a separate argument, so any field can be overridden.
 - When testing for stale data, keep a reference to the earlier object, or the test can't see the problem.
 - If a test may swap a fake's behaviour later, have the fake look it up on each call.
+- Make path checks behave the same on every OS, because Linux treats `C:/` as a folder name and raises on names that are too long, which tests written on another OS missed.
 - Check the error message, not just its type, so a test cannot pass for the wrong reason.
 - Never monkeypatch `app.state` (it keeps values outside `__dict__`); use the `app_state` fixture.
 - Call every new outside endpoint once for real (read-only) before trusting a fake of it, and make the fake behave like the real one.
@@ -17,3 +18,4 @@
 - Before building a screen or feature, agree on how much of the workflow it covers, because a part was built when the whole was wanted.
 - Run the tests with `.env` filled in too, because tests that passed without keys were loading the real ones.
 - Before relying on a free model, have it finish one real issue, because one that calls tools correctly may still never submit an answer.
+- Try every change to a tool or the prompt on one real issue before calling it done, because the free model sent an optional `null` argument as the text "None" and guessed paths, which fakes can't show.
