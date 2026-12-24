@@ -31,6 +31,13 @@ class TriageResult(BaseModel):
         return self
 
     @model_validator(mode="after")
+    def labels_are_the_category_or_needs_info(self) -> Self:
+        """Other labels may not exist in the repository, and adding them would create them."""
+        if not set(self.labels) <= {self.category, "needs-info"}:
+            raise ValueError(f"labels may only be {self.category!r} and 'needs-info'")
+        return self
+
+    @model_validator(mode="after")
     def duplicate_needs_a_number(self) -> Self:
         if (self.category == "duplicate") != (self.duplicate_of is not None):
             raise ValueError("duplicate_of is required for a duplicate, and only for a duplicate")

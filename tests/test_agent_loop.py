@@ -109,7 +109,10 @@ def test_agent_uses_a_tool_then_submits(toolbox):
 
 
 def test_unacceptable_answer_is_sent_back_and_can_be_corrected(toolbox):
-    llm = FakeLLM(submit(category="duplicate"), submit(category="duplicate", duplicate_of=3))
+    llm = FakeLLM(
+        submit(category="duplicate", labels=["duplicate"]),
+        submit(category="duplicate", duplicate_of=3, labels=["duplicate"]),
+    )
 
     result, steps = run(llm, toolbox, other_issues=[(3, "Same thing")])
 
@@ -184,8 +187,8 @@ def test_agent_is_offered_only_read_tools_and_submit(toolbox):
 
 
 def test_duplicate_must_point_to_an_issue_it_was_shown(toolbox):
-    made_up = submit(category="duplicate", duplicate_of=999)
-    real = submit(category="duplicate", duplicate_of=3)
+    made_up = submit(category="duplicate", duplicate_of=999, labels=["duplicate"])
+    real = submit(category="duplicate", duplicate_of=3, labels=["duplicate"])
     llm = FakeLLM(made_up, real)
 
     result, _ = run(llm, toolbox, other_issues=[(3, "Same thing")])
@@ -242,3 +245,12 @@ def test_a_failed_call_may_be_tried_again(toolbox):
     errors = [s["error"] for s in steps if s["name"] == "list_recent_commits"]
     assert len(errors) == 2
     assert all("already" not in error for error in errors)
+
+
+def test_labels_other_than_the_category_are_sent_back(toolbox):
+    llm = FakeLLM(submit(labels=["bug", "browser"]), submit(labels=["bug", "needs-info"]))
+
+    result, _ = run(llm, toolbox)
+
+    assert result.labels == ["bug", "needs-info"]
+    assert "labels may only be 'bug' and 'needs-info'" in llm.conversations[1][-1]["content"]

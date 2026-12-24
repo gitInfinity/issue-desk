@@ -114,13 +114,31 @@ def test_only_one_of_two_racing_workers_can_start_a_run(session, issue, db):
         {"category": "duplicate"},  # Duplicate without the earlier issue's number.
         {"duplicate_of": 7},  # A number, but not a duplicate.
         {"confidence": 1.5},
-        {"labels": ["a", "b", "c", "d", "e", "f"]},
+        {"labels": ["bug"] * 6},
         {"category": "spam"},
     ],
 )
 def test_unacceptable_answers_are_rejected(changes):
     with pytest.raises(ValidationError):
         result(**changes)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"labels": ["browser"]},
+        {"labels": ["bug", "feature"]},
+        {"category": "duplicate", "duplicate_of": 3, "labels": ["bug"]},
+    ],
+)
+def test_labels_other_than_the_category_and_needs_info_are_rejected(changes):
+    with pytest.raises(ValidationError, match="labels may only be"):
+        result(**changes)
+
+
+def test_the_category_and_needs_info_are_accepted_as_labels():
+    assert result(labels=["bug", "needs-info"]).labels == ["bug", "needs-info"]
+    assert result(labels=[]).labels == []
 
 
 def test_every_run_status_change_is_audited(session, issue, db):

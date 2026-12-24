@@ -27,14 +27,15 @@ Decide the issue's category:
 - bug: something that should work does not.
 - feature: a request for new behaviour.
 - question: the author wants help or information; nothing needs to change.
-- duplicate: the same problem as an earlier issue in the list you are given. Duplicate wins
-  over the other categories.
+- duplicate: an earlier issue in the list you are given reports the same problem or asks for the
+  same change, even if one calls it a bug and the other a feature. Duplicate wins over the other
+  categories: if you say an earlier issue is about the same thing, the category is duplicate.
 
 Use the tools to look at the code and recent commits before you decide. Cite what you found.
 You get at most {looks} turns to look around, so ask for several things in one turn, never repeat
 a call, and submit as soon as you know enough. If you run out, submit what you know.
 When you are done, call submit_triage exactly once:
-- labels: the category's name. Add needs-info if the issue is too vague to act on.
+- labels: the category's name, and needs-info if the issue is too vague to act on. No others.
 - reply: polite, for the author. Say which file you found the answer in. For a duplicate, link the
   earlier issue as #number, say why they match, and invite a correction. Never promise a date, and
   never state a cause you did not find.
