@@ -122,7 +122,39 @@ def test_a_search_without_matches_says_how_to_search(toolbox):
 
 
 def test_an_option_the_tool_does_not_have_is_refused(toolbox):
-    result = toolbox.run("search_code", '{"query": "due", "path": "src"}')
+    result = toolbox.run("search_code", '{"query": "due", "regex": true}')
 
     assert result.output == ""
-    assert "path: Extra inputs are not permitted" in result.error
+    assert "regex: Extra inputs are not permitted" in result.error
+
+
+def test_search_code_tool_can_search_one_file(toolbox):
+    everywhere = json.loads(toolbox.run("search_code", '{"query": "due"}').output)
+    result = toolbox.run("search_code", '{"query": "due", "path": "filters.py"}')
+
+    assert {m["path"] for m in everywhere} == {"filters.py", "long.py"}
+    assert result.error is None
+    assert {m["path"] for m in json.loads(result.output)} == {"filters.py"}
+
+
+def test_search_code_tool_refuses_a_path_outside_the_code(toolbox):
+    result = toolbox.run("search_code", '{"query": "due", "path": "/acme/taskpad"}')
+
+    assert result.output == ""
+    assert "outside the code" in result.error
+    assert "leave path empty to search everything" in result.error
+
+
+@pytest.mark.parametrize("arguments", ['{"query": "due", "path": ""}', '{"query": "due"}'])
+def test_search_code_tool_searches_everything_without_a_path(toolbox, arguments):
+    result = toolbox.run("search_code", arguments)
+
+    assert {m["path"] for m in json.loads(result.output)} == {"filters.py", "long.py"}
+
+
+def test_search_code_path_is_offered_as_a_plain_string(toolbox):
+    # A free model sent a null default as the text "None".
+    path = toolbox.definitions()[0]["function"]["parameters"]["properties"]["path"]
+
+    assert path["type"] == "string"
+    assert path["default"] == ""

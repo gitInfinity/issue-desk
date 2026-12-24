@@ -80,6 +80,8 @@ def test_read_file_returns_a_limited_range(checkout):
         ("../outside.txt", "outside the code"),
         ("/etc/passwd", "outside the code"),
         ("C:/Windows/win.ini", "outside the code"),
+        ("\\\\server\\share\\file", "outside the code"),
+        ("x" * 300, "no such file"),  # Longer than a file name may be.
         (".git/config", "outside the code"),
         ("taskpad", "no such file"),
         ("missing.py", "no such file"),
@@ -90,3 +92,48 @@ def test_read_file_refuses_paths_outside_the_code(checkout, path, reason):
 
     with pytest.raises(ValueError, match=reason):
         read_file(checkout, path)
+
+
+def test_search_can_be_limited_to_a_folder_or_a_file(checkout):
+    (checkout / "docs").mkdir()
+    (checkout / "docs" / "guide.md").write_text("Use --due-by to filter.\n")
+    subprocess.run(["git", "add", "."], cwd=checkout, check=True)
+
+    assert {m.path for m in search_code(checkout, "due")} == {
+        "taskpad/filters.py",
+        "README.md",
+        "docs/guide.md",
+    }
+    assert [m.path for m in search_code(checkout, "due", "docs")] == ["docs/guide.md"]
+    assert [m.path for m in search_code(checkout, "due", "README.md")] == ["README.md"]
+    assert {m.path for m in search_code(checkout, "due", ".")} == {
+        "taskpad/filters.py",
+        "README.md",
+        "docs/guide.md",
+    }
+
+
+def test_search_path_is_a_plain_path_not_a_git_pattern(checkout):
+    # As a git pattern, "[a].py" would also match "a.py".
+    (checkout / "a.py").write_text("due\n")
+    (checkout / "[a].py").write_text("due\n")
+    subprocess.run(["git", "add", "."], cwd=checkout, check=True)
+
+    assert [m.path for m in search_code(checkout, "due", "[a].py")] == ["[a].py"]
+
+
+@pytest.mark.parametrize(
+    ("path", "reason"),
+    [
+        ("..", "outside the code"),
+        ("/etc", "outside the code"),
+        ("C:/Windows", "outside the code"),
+        (".git", "outside the code"),
+        (":(top)taskpad", "no such file or folder"),
+        ("missing", "no such file or folder"),
+        ("x" * 300, "no such file or folder"),
+    ],
+)
+def test_search_refuses_paths_outside_the_code(checkout, path, reason):
+    with pytest.raises(ValueError, match=reason):
+        search_code(checkout, "due", path)

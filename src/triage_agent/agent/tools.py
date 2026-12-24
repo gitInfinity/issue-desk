@@ -40,6 +40,15 @@ class SearchCodeArgs(ToolArgs):
         max_length=200,
         description="Plain text to look for. Not a pattern: | and * have no special meaning.",
     )
+    # A plain string, not "str | None": a free model sent the null default as the text "None".
+    path: str = Field(
+        "",
+        max_length=500,
+        description=(
+            "Optional. Only search this folder or file, relative to the repository's top folder, "
+            'like "src/editor". Empty searches everything.'
+        ),
+    )
 
 
 class ReadFileArgs(ToolArgs):
@@ -81,7 +90,7 @@ class ToolBox:
                 "search_code",
                 "Find lines in the repository's code that contain some text. Ignores case.",
                 SearchCodeArgs,
-                lambda a: search_code(checkout, a.query) or NO_MATCHES,
+                lambda a: search_code(checkout, a.query, a.path or None) or NO_MATCHES,
             ),
             Tool(
                 "read_file",
