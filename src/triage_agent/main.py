@@ -56,7 +56,7 @@ app.state.checkout_dir = settings.checkout_dir
 app.state.llm = (
     LLMClient(
         api_key=settings.openrouter_api_key.get_secret_value(),
-        model=settings.llm_model,
+        models=settings.llm_models,
         seconds_between_calls=settings.llm_seconds_between_calls,
     )
     if settings.openrouter_api_key

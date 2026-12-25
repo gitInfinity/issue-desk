@@ -27,8 +27,20 @@ class Settings(BaseSettings):
 
     # Optional until you triage. An OpenRouter key; only free models are used.
     openrouter_api_key: SecretStr | None = None
-    # Must support tool calling. Free models change often: check openrouter.ai/models.
-    llm_model: str = "z-ai/glm-5.3:free"
+    # Asked in this order until one answers. Each must support tool calling. Free models change
+    # often: check openrouter.ai/models. The first five finished a real triage on 2026-12-25.
+    llm_models: list[str] = Field(
+        [
+            "nvidia/nemotron-3.5-lightning:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+            "recursive/flint-v1.1:free",
+            "scaledown/toolcall:free",
+            "particle-ai/particle-1:free",
+            "z-ai/glm-5.3:free",
+        ],
+        min_length=1,
+    )
     # A run stops after this many LLM calls. The free limit is 50 a day for all runs together.
     max_llm_calls: int = Field(8, ge=1, le=20)
     # The shortest time between two LLM calls. The free limit is 20 a minute.

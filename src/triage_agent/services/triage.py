@@ -86,6 +86,7 @@ def perform_run(
                 max_llm_calls=max_llm_calls,
                 before_llm_call=check_stopping,
             )
+            run.model = llm.model  # The one that answered; run_steps has the model of every call.
             # One transaction: a completed run always has its drafts, and drafts never exist alone.
             draft_actions(session, run_id, issue_number, title, result)
             complete_run(session, run, result)

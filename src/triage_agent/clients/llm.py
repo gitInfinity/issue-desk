@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
 
 SECONDS_BETWEEN_CALLS = 4.0  # The free limit is 20 a minute, so one every 3 seconds at most.
-FIRST_PAUSE_SECONDS = 20.0  # After a busy answer. Doubles each time.
+FIRST_PAUSE_SECONDS = 20.0  # Before trying every model again. Doubles each time.
 COOLDOWN_SECONDS = 60.0  # After giving up, so the next run doesn't start asking at once.
 MAX_PAUSE_SECONDS = 120.0  # A longer wait means the daily limit: fail now instead.
 
@@ -91,8 +91,11 @@ def read_reply(response) -> LLMReply:
     )
 
 
-def requested_pause(error: openai.RateLimitError) -> float:
-    """How many seconds OpenRouter asks us to wait. 0 if it doesn't say."""
+def account_pause(error: openai.RateLimitError) -> float:
+    """Seconds until our own limit, shared by all free models, starts again.
+
+    0 if only this model is busy: then another model may still answer.
+    """
     # OpenRouter puts these in the response's headers, in the body, or in both.
     body = error.body if isinstance(error.body, dict) else {}
     metadata = body.get("metadata")
@@ -101,11 +104,11 @@ def requested_pause(error: openai.RateLimitError) -> float:
         {k: str(v) for k, v in inner.items()} if isinstance(inner, dict) else {}
     )
     headers.update(error.response.headers)
-    pause = number(headers.get("Retry-After"))
-    if headers.get("X-RateLimit-Remaining") == "0":
-        # When the used-up limit starts again, in milliseconds since 1970.
-        pause = max(pause, number(headers.get("X-RateLimit-Reset")) / 1000 - time.time())
-    return pause
+    if headers.get("X-RateLimit-Remaining") != "0":
+        return 0.0
+    # The reset time is in milliseconds since 1970.
+    reset = number(headers.get("X-RateLimit-Reset")) / 1000 - time.time()
+    return max(number(headers.get("Retry-After")), reset)
 
 
 def number(text: str | None) -> float:
@@ -117,25 +120,28 @@ def number(text: str | None) -> float:
 
 
 class LLMClient:
-    """Calls one free model, slowly enough not to use up its limits.
+    """Calls free models, slowly enough not to use up our limits.
 
-    Calls are spaced out. When the model is busy we pause before trying again, and after giving up
-    the next call waits as well. One thread at a time: the worker runs one job at a time.
+    When a model fails, the next one in the list is asked, and we stay with the one that answers.
+    When all fail we give up, and the next call waits a while. One thread at a time: the worker
+    runs one job at a time.
     """
 
     def __init__(
         self,
         api_key: str,
-        model: str,
+        models: list[str],
         http_client: httpx2.Client | None = None,
-        max_retries: int = 2,  # After a timeout, a 429 or a 5xx.
+        max_retries: int = 0,  # How often to go through all the models again, after a pause.
         seconds_between_calls: float = SECONDS_BETWEEN_CALLS,
         clock: Callable[[], float] = time.monotonic,
         wait: Callable[[float], bool] | None = None,  # Returns True if the app is stopping.
     ):
-        if not model.endswith(":free"):  # Anything else would cost money.
-            raise ValueError("only free models are allowed: the name must end in :free")
-        self.model = model
+        if not models:
+            raise ValueError("at least one model is needed")
+        if not all(model.endswith(":free") for model in models):  # Others would cost money.
+            raise ValueError("only free models are allowed: every name must end in :free")
+        self._models = list(models)  # The one in use is first.
         self.stopping = threading.Event()  # The app replaces it, so stopping also ends a pause.
         self._max_retries = max_retries
         self._seconds_between_calls = seconds_between_calls
@@ -146,30 +152,44 @@ class LLMClient:
             api_key=api_key,
             base_url=OPENROUTER_URL,
             timeout=60,  # Seconds. Free models can be slow, but never wait forever.
-            max_retries=0,  # The SDK would try again within a second or two. We pause instead.
+            max_retries=0,  # The SDK would ask the same model again. We ask the next one.
             http_client=http_client,
         )
 
+    @property
+    def model(self) -> str:
+        """The model in use now. It changes when a model fails."""
+        return self._models[0]
+
     def complete(self, messages: list[dict], tools: list[dict]) -> LLMReply:
-        """Send the conversation so far and get the model's next message. May pause first."""
+        """Send the conversation so far and get the next message. Tries every model if needed."""
+        only_limited, last_error = True, None
         for attempt in range(self._max_retries + 1):
-            self._wait_for_turn()
-            try:
-                return self._call(messages, tools)
-            except LLMError as error:
-                cause = error.__cause__
-                limited = isinstance(error, LLMRateLimited)
-                if not limited and not isinstance(
-                    cause, openai.APIConnectionError | openai.InternalServerError
-                ):
-                    raise  # Asking again would get the same answer.
-                asked = requested_pause(cause) if isinstance(cause, openai.RateLimitError) else 0
-                last = attempt == self._max_retries
-                pause = COOLDOWN_SECONDS if last else FIRST_PAUSE_SECONDS * 2**attempt
-                self._next_call_at = self._clock() + max(pause, asked)
-                if last:
-                    raise
-        raise AssertionError("unreachable")
+            if attempt:
+                self._no_call_for(FIRST_PAUSE_SECONDS * 2 ** (attempt - 1))
+            for _ in range(len(self._models)):
+                self._wait_for_turn()
+                try:
+                    return self._call(messages, tools)
+                except LLMError as error:
+                    last_error, cause = error, error.__cause__
+                if isinstance(cause, openai.APIStatusError) and cause.status_code in (401, 402):
+                    raise last_error  # Our key or account is the problem, whichever model we ask.
+                only_limited = only_limited and isinstance(last_error, LLMRateLimited)
+                if isinstance(cause, openai.RateLimitError):
+                    pause = account_pause(cause)
+                    self._no_call_for(pause)
+                    if pause > MAX_PAUSE_SECONDS:
+                        self._wait_for_turn()  # Fails, saying when to try again.
+                self._models.append(self._models.pop(0))
+        self._no_call_for(COOLDOWN_SECONDS)
+        kind = LLMRateLimited if only_limited else LLMError
+        raise kind(
+            f"no free model answered (tried {len(self._models)}): {last_error}"
+        ) from last_error
+
+    def _no_call_for(self, seconds: float) -> None:
+        self._next_call_at = max(self._next_call_at, self._clock() + seconds)
 
     def _wait_for_turn(self) -> None:
         """Pause until the next call is allowed. Fails at once if that would take too long."""
@@ -182,8 +202,8 @@ class LLMClient:
             )
         if seconds > 0:
             logger.info("waiting %.1f seconds before the next LLM call", seconds)
-            if self._wait(seconds):
-                raise LLMInterrupted("the app was stopped")
+        if self.stopping.is_set() or (seconds > 0 and self._wait(seconds)):
+            raise LLMInterrupted("the app was stopped")
         self._next_call_at = self._clock() + self._seconds_between_calls
 
     def _call(self, messages: list[dict], tools: list[dict]) -> LLMReply:

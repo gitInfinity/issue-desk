@@ -31,8 +31,8 @@ Open <http://127.0.0.1:8000>. There is no login, so don't make the port reachabl
 
 Restart the app after changing `.env`.
 
-The agent pauses between LLM calls, and for longer when the free model is busy. If that happens often,
-raise `LLM_SECONDS_BETWEEN_CALLS` or choose another `LLM_MODEL`.
+The agent pauses between LLM calls. When a free model is busy it asks the next one in `LLM_MODELS`, and
+the run fails only when none of them answers. If that happens often, choose other models.
 
 ## Triage an issue
 

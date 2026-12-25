@@ -17,4 +17,6 @@
 - Before building a screen or feature, agree on how much of the workflow it covers, because a part was built when the whole was wanted.
 - Run the tests with `.env` filled in too, because tests that passed without keys were loading the real ones.
 - Before relying on a free model, have it finish one real issue, because one that calls tools correctly may still never submit an answer.
+- When a free model answers 429, read the error body before blaming our limit, because it is usually the
+  model's shared pool that is full, and another model will answer.
 - Files use LF. Git's "LF will be replaced by CRLF" warning is normal here (autocrlf), so don't convert line endings.

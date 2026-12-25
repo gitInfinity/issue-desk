@@ -35,7 +35,7 @@ def llm_answering(status=200, body=None, seen=None):
 
     return LLMClient(
         api_key="sk-or-example",
-        model="z-ai/glm-5.3:free",
+        models=["z-ai/glm-5.3:free"],
         http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
         max_retries=0,
     )
@@ -120,7 +120,7 @@ def test_reply_without_choices_is_logged(caplog):
 )
 def test_a_model_that_is_not_free_is_refused(model):
     with pytest.raises(ValueError, match="only free models"):
-        LLMClient(api_key="sk-or-example", model=model)
+        LLMClient(api_key="sk-or-example", models=["x:free", model])
 
 
 def choice(**message):
@@ -145,7 +145,7 @@ def test_answer_we_cannot_read_is_an_llm_error(content, caplog):
     headers = {"content-type": "application/json"}
     client = LLMClient(
         api_key="sk-or-example",
-        model="z-ai/glm-5.3:free",
+        models=["z-ai/glm-5.3:free"],
         http_client=httpx2.Client(
             transport=httpx2.MockTransport(
                 lambda r: httpx2.Response(200, content=content, headers=headers)
@@ -204,6 +204,20 @@ class Clock:
 BUSY = {"error": {"code": 429, "message": "busy", "metadata": {"headers": {"Retry-After": "5"}}}}
 
 
+def limit_used_up(**headers):
+    """Our own limit, shared by all free models. OpenRouter sends these headers only for that."""
+    return {
+        "error": {
+            "code": 429,
+            "metadata": {"headers": {"X-RateLimit-Remaining": "0"} | headers},
+        }
+    }
+
+
+def models_asked(seen):
+    return [json.loads(request.content)["model"] for request in seen]
+
+
 def paced_llm(clock, *answers, **options):
     """Answers in order, then keeps giving the last one. Each is (status, body) or an exception."""
     seen = []
@@ -217,9 +231,15 @@ def paced_llm(clock, *answers, **options):
 
     client = LLMClient(
         api_key="sk-or-example",
-        model="z-ai/glm-5.3:free",
         http_client=httpx2.Client(transport=httpx2.MockTransport(answer)),
-        **({"clock": clock, "wait": getattr(clock, "wait", None)} | options),
+        **(
+            {
+                "models": ["z-ai/glm-5.3:free"],
+                "clock": clock,
+                "wait": getattr(clock, "wait", None),
+            }
+            | options
+        ),
     )
     return client, seen
 
@@ -250,19 +270,19 @@ def test_calls_are_spaced_out():
         httpx2.ConnectTimeout("slow"),
     ],
 )
-def test_a_busy_model_gets_a_pause_before_the_next_try(problem):
+def test_with_retries_there_is_a_pause_before_asking_again(problem):
     clock = Clock()
-    client, seen = paced_llm(clock, problem, problem, OK)
+    client, seen = paced_llm(clock, problem, problem, OK, max_retries=2)
 
     assert client.complete([], tools=[]).content == "hello"
     assert clock.waits == [20, 40]
     assert len(seen) == 3
 
 
-def test_a_longer_pause_is_used_when_asked_for():
+def test_a_short_limit_of_our_own_is_waited_out():
     clock = Clock()
-    busy = {"error": {"code": 429, "metadata": {"headers": {"Retry-After": "90"}}}}
-    client, _ = paced_llm(clock, (429, busy), OK)
+    used_up = limit_used_up(**{"Retry-After": "90"})
+    client, _ = paced_llm(clock, (429, used_up), OK, models=["a:free", "b:free"])
 
     client.complete([], tools=[])
 
@@ -271,7 +291,7 @@ def test_a_longer_pause_is_used_when_asked_for():
 
 def test_after_giving_up_the_next_call_waits_too():
     clock = Clock()
-    client, seen = paced_llm(clock, (429, BUSY))
+    client, seen = paced_llm(clock, (429, BUSY), max_retries=2)
 
     with pytest.raises(LLMRateLimited, match="rate limit was reached"):
         client.complete([], tools=[])
@@ -286,9 +306,8 @@ def test_after_giving_up_the_next_call_waits_too():
 def test_no_calls_are_made_once_the_daily_limit_is_used_up():
     clock = Clock()
     reset = str(int((time.time() + 3 * 3600) * 1000))
-    headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset}
-    used_up = {"error": {"code": 429, "metadata": {"headers": headers}}}
-    client, seen = paced_llm(clock, (429, used_up), OK)
+    used_up = limit_used_up(**{"X-RateLimit-Reset": reset})
+    client, seen = paced_llm(clock, (429, used_up), OK, models=["a:free", "b:free"])
 
     for _ in range(2):
         with pytest.raises(LLMRateLimited, match="used up; try again after .* UTC"):
@@ -303,17 +322,85 @@ def test_no_calls_are_made_once_the_daily_limit_is_used_up():
 @pytest.mark.parametrize("value", ["soon", "nan", "inf", "-5", ""])
 def test_a_strange_retry_time_is_ignored(value):
     clock = Clock()
-    busy = {"error": {"code": 429, "metadata": {"headers": {"Retry-After": value}}}}
-    client, _ = paced_llm(clock, (429, busy), OK)
+    used_up = limit_used_up(**{"Retry-After": value})
+    client, _ = paced_llm(clock, (429, used_up), OK, max_retries=1)
 
     client.complete([], tools=[])
 
     assert clock.waits == [20]
 
 
-def test_a_refused_request_is_not_tried_again():
+@pytest.mark.parametrize(
+    "problem",
+    [
+        (429, BUSY),
+        (404, {"error": {"message": "gone"}}),
+        (503, {"error": {"message": "down"}}),
+        (200, {"error": {"code": 429, "message": "busy"}}),
+        httpx2.ConnectTimeout("slow"),
+    ],
+)
+def test_the_next_model_is_asked_and_kept_when_one_fails(problem):
     clock = Clock()
-    client, seen = paced_llm(clock, (401, {"error": {"message": "bad key"}}))
+    client, seen = paced_llm(clock, problem, OK, models=["a:free", "b:free", "c:free"])
+
+    assert client.complete([], tools=[]).content == "hello"
+    client.complete([], tools=[])
+
+    assert models_asked(seen) == ["a:free", "b:free", "b:free"]
+    assert client.model == "b:free"
+    assert clock.waits == [4, 4]  # Only the usual space between calls.
+
+
+def test_when_every_model_is_busy_each_is_asked_once():
+    clock = Clock()
+    client, seen = paced_llm(clock, (429, BUSY), models=["a:free", "b:free", "c:free"])
+
+    with pytest.raises(LLMRateLimited, match=r"no free model answered \(tried 3\)"):
+        client.complete([], tools=[])
+
+    assert models_asked(seen) == ["a:free", "b:free", "c:free"]
+    assert client.model == "a:free"  # The next run starts with the preferred model again.
+
+
+def test_it_is_not_called_a_rate_limit_if_a_model_failed_otherwise():
+    down = (503, {"error": {"message": "down"}})
+    client, _ = paced_llm(Clock(), down, (429, BUSY), models=["a:free", "b:free"])
+
+    with pytest.raises(LLMError, match="no free model answered") as error:
+        client.complete([], tools=[])
+
+    assert not isinstance(error.value, LLMRateLimited)
+
+
+def test_stopping_the_app_ends_the_search_for_a_model():
+    """A slow failure can use up the space between calls, and then there is no pause to end."""
+    client, seen = paced_llm(
+        Clock(), (429, BUSY), models=["a:free", "b:free"], seconds_between_calls=0
+    )
+    call = client._call
+
+    def stop_during_call(*args):
+        client.stopping.set()
+        return call(*args)
+
+    client._call = stop_during_call
+
+    with pytest.raises(LLMInterrupted, match="the app was stopped"):
+        client.complete([], tools=[])
+    assert len(seen) == 1
+
+
+def test_at_least_one_model_is_needed():
+    with pytest.raises(ValueError, match="at least one model"):
+        LLMClient(api_key="sk-or-example", models=[])
+
+
+@pytest.mark.parametrize("status", [401, 402])
+def test_a_problem_with_our_account_stops_the_search(status):
+    clock = Clock()
+    refused = (status, {"error": {"message": "bad key"}})
+    client, seen = paced_llm(clock, refused, models=["a:free", "b:free"], max_retries=2)
 
     with pytest.raises(LLMError):
         client.complete([], tools=[])
@@ -323,7 +410,7 @@ def test_a_refused_request_is_not_tried_again():
 
 def test_stopping_the_app_ends_a_real_pause():
     """Uses the real clock and the real wait."""
-    client, seen = paced_llm(time.monotonic, (429, BUSY))
+    client, seen = paced_llm(time.monotonic, (429, BUSY), max_retries=2)
     threading.Timer(0.2, lambda: client.stopping.set()).start()
     started = time.monotonic()
 

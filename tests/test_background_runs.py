@@ -175,7 +175,11 @@ def test_stopping_the_app_ends_a_pause_for_a_busy_model(issue_ids, app_state):
         return httpx2.Response(429, json={"error": {"code": 429, "message": "busy"}})
 
     http_client = httpx2.Client(transport=httpx2.MockTransport(busy))
-    app_state("llm", LLMClient("sk-or-example", "x:free", http_client=http_client))
+    models = ["x:free", "y:free"]
+    app_state(
+        "llm",
+        LLMClient("sk-or-example", models, http_client=http_client, seconds_between_calls=20),
+    )
     with TestClient(app) as client:
         client.post(f"/issues/{issue_ids[0]}/triage-runs")
         assert asked.wait(WAIT)

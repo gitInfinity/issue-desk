@@ -67,6 +67,7 @@
 **Pacing LLM calls** (2026-12-22)
 - [x] Calls are spaced out, a busy model gets a pause, and a used-up daily limit stops calls at once
 - [x] The last two calls of a run can only submit, and repeated tool calls are refused
+- [x] Seven free models are asked in turn until one answers (2026-12-25)
 - [x] First real triage: `files-community/Files` #19425, in 7 calls with `nvidia/nemotron-3.5-lightning:free`
 
 ## Next
@@ -81,5 +82,5 @@ Logs are added in every increment, not as a separate step. See Logging in the sp
 
 ## Open questions
 
-- Which free model calls tools reliably enough? Default is `z-ai/glm-5.3:free` (supports tools as of
-  2026-12-19), but it was too busy to answer on 2026-12-21. `nvidia/nemotron-3.5-lightning:free` worked.
+- Which free model is good enough to score in the eval? It uses the first in `LLM_MODELS`, now
+  `nvidia/nemotron-3.5-lightning:free`. `z-ai/glm-5.3:free` was too busy on 2026-12-21 and 2026-12-25.

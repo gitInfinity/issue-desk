@@ -83,9 +83,10 @@ These issues belong to the sandbox repo, which we will write to match them.
 - **One category per issue.** If an issue is both a bug and a duplicate, `duplicate` wins.
 - **Every run is capped** at 8 LLM calls. The limit is configurable. The last two can only submit an
   answer, so a run doesn't spend its whole allowance looking around.
-- **LLM calls are paced.** Calls start at least 4 seconds apart (configurable). When the model is busy we
-  pause 20 and then 40 seconds, or longer if asked, and then give up. The next run waits a minute first.
-  When the daily limit is used up, runs fail at once, with the time to try again, instead of calling.
+- **LLM calls are paced.** Calls start at least 4 seconds apart (configurable). When a model is busy or
+  broken we ask the next one in the list, and stay with the one that answers. When none answers, the run
+  fails, and the next run waits a minute first. Our own daily limit covers all free models, so when it is
+  used up, runs fail at once, with the time to try again, instead of asking the others.
 
 ## Logging
 
@@ -105,7 +106,7 @@ Every increment that adds behavior also adds its logs, using Python's standard `
 | Decision | Why | What we give up |
 |---|---|---|
 | OpenAI SDK pointed at OpenRouter | One client, many models | Free models vary in quality and availability |
-| One named `:free` model, set in config | Runs can be compared; the `openrouter/free` router may pick a different model each time | We handle outages ourselves |
+| A fixed list of `:free` models, set in config, asked in order (changed 2026-12-25; it was one model) | Each free model is often too busy to answer; every step records which model gave it | Runs are harder to compare, so the eval uses only the first model |
 | Refuse any model that isn't free | OpenRouter bills a fallback to a paid model | No automatic rescue by a paid model |
 | Search code in a local checkout, not GitHub's code search | No search rate limit, and each run is tied to one commit | We manage a local copy |
 | The web interface is plain HTML, CSS and JavaScript, served by the app | No build step, no new dependency, and one thing to start | We write small things a framework would provide |

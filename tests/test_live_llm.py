@@ -25,7 +25,7 @@ def llm():
     settings = Settings(_env_file=".env")  # conftest.py turns .env off for other tests.
     if settings.openrouter_api_key is None:
         pytest.skip("set OPENROUTER_API_KEY in .env to test with a real model")
-    return LLMClient(settings.openrouter_api_key.get_secret_value(), settings.llm_model)
+    return LLMClient(settings.openrouter_api_key.get_secret_value(), settings.llm_models)
 
 
 @pytest.mark.parametrize("issue", ISSUES, ids=lambda issue: f"issue-{issue['number']}")

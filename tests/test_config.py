@@ -60,15 +60,25 @@ def test_github_token_is_optional_and_hidden_when_printed(monkeypatch):
     assert "ghp_example" not in repr(settings)
 
 
-def test_llm_key_is_optional_and_hidden_and_model_has_a_default(monkeypatch):
+def test_llm_key_is_optional_and_hidden_and_models_have_a_default(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_MODELS", raising=False)
     settings = Settings(_env_file=None)
     assert settings.openrouter_api_key is None
-    assert settings.llm_model.endswith(":free")
+    assert len(settings.llm_models) >= 5
+    assert all(model.endswith(":free") for model in settings.llm_models)
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-example")
     assert "sk-or-example" not in repr(Settings(_env_file=None))
+
+
+def test_llm_models_can_be_chosen_but_not_left_empty(monkeypatch):
+    monkeypatch.setenv("LLM_MODELS", '["a:free", "b:free"]')
+    assert Settings(_env_file=None).llm_models == ["a:free", "b:free"]
+
+    monkeypatch.setenv("LLM_MODELS", "[]")
+    with pytest.raises(ValidationError, match="llm_models"):
+        Settings(_env_file=None)
 
 
 @pytest.mark.parametrize("only", ["SANDBOX_REPOSITORY", "SANDBOX_GITHUB_TOKEN"])

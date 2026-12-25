@@ -432,3 +432,16 @@ def test_nothing_reaches_the_llm_unless_the_repository_is_public(
     assert run["status"] == "failed"
     assert reason in run["error"]
     assert (fakes.llm.conversations, fakes.checkouts) == ([], 0)
+
+
+def test_a_run_records_the_model_that_answered(client, fakes, issue_id):
+    class SwitchingLLM(FakeLLM):
+        def complete(self, messages, tools):
+            self.model = "second-model"  # As when the first one is busy.
+            return super().complete(messages, tools)
+
+    fakes.llm = SwitchingLLM(calls(("submit_triage", json.dumps(ANSWER))))
+
+    run = triage(client, fakes, issue_id)
+
+    assert (run["status"], run["model"]) == ("completed", "second-model")

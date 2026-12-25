@@ -168,19 +168,21 @@ def main(argv: list[str] | None = None, print_: Callable[[str], None] = print) -
     github = GitHubClient(token=token)
     issues = load_issues(github, args.folder / "issues.json")
     picked = pick_issues(issues, args.per_category)
+    model = settings.llm_models[0]  # Only one, so the score says something about it.
     results_path = args.folder / "results.jsonl"
     if not args.report:
         if settings.openrouter_api_key is None:
             raise SystemExit("set OPENROUTER_API_KEY in .env first")
         llm = LLMClient(
             settings.openrouter_api_key.get_secret_value(),
-            settings.llm_model,
+            [model],
+            max_retries=2,  # There is no other model to ask, so wait for this one.
             seconds_between_calls=settings.llm_seconds_between_calls,
         )
         checkout = update_checkout(settings.checkout_dir, OWNER, NAME)
         run(llm, github, checkout, issues, picked, results_path, settings.max_llm_calls)
     numbers = {number for number, _ in picked}
-    results = [r for r in load_results(results_path, settings.llm_model) if r["number"] in numbers]
+    results = [r for r in load_results(results_path, model) if r["number"] in numbers]
     print_(report(results, total=len(picked)))
 
 

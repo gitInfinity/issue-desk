@@ -14,7 +14,7 @@ os.environ["DATABASE_URL"] = f"{SERVER}/triage_test"
 for name in (
     "GITHUB_TOKEN",
     "OPENROUTER_API_KEY",
-    "LLM_MODEL",
+    "LLM_MODELS",
     "MAX_LLM_CALLS",
     "LLM_SECONDS_BETWEEN_CALLS",
     "APPROVAL_KEY",
