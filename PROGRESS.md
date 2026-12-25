@@ -70,6 +70,14 @@
 - [x] Seven free models are asked in turn until one answers (2026-12-25)
 - [x] First real triage: `files-community/Files` #19425, in 7 calls with `nvidia/nemotron-3.5-lightning:free`
 
+**Trying a large repository: `microsoft/vscode`** (2026-12-24)
+- [x] Four closed issues triaged: 3 of 4 categories right; the duplicate was called a bug
+- [x] Path checks behave the same on Linux: Windows drive paths refused, overlong names no longer crash a run
+- [x] Duplicates: the prompt says a bug and a feature request can be the same issue
+- [x] Labels: only the category's name and `needs-info` are accepted
+- [x] `search_code` can be limited to one folder or file
+- [ ] The agent can invent a cause when the code already contains the fix; nothing tells it "already fixed" is an answer
+
 ## Next
 
 Everything in the spec is built. What is left needs your accounts and keys:
