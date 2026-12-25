@@ -9,6 +9,37 @@ agent never merges.
 
 It runs on your own computer and uses only free LLMs.
 
+## How it works
+
+```mermaid
+flowchart LR
+    you(["You, in the browser"])
+
+    subgraph local["Your computer"]
+        app["Web page and API<br/>FastAPI"]
+        agent["Triage agent<br/>read-only tools"]
+        sender["Sender<br/>approved drafts only"]
+        db[("PostgreSQL<br/>runs, drafts, history")]
+    end
+
+    llm["OpenRouter<br/>free LLMs"]
+    github["GitHub<br/>public repositories"]
+    sandbox["GitHub<br/>sandbox repository"]
+
+    you -->|"triage, approve, send"| app
+    app -->|"start a run"| agent
+    app -->|"send a draft"| sender
+    app <-->|"issues, decisions"| db
+    agent -->|"steps, drafts"| db
+    agent <-->|"prompts, tool calls"| llm
+    github -->|"issues"| app
+    github -->|"code, commits"| agent
+    sender ==>|"labels, reply, fix-plan PR"| sandbox
+```
+
+The agent can only read from GitHub and save drafts. Only the sender changes GitHub, with its own token,
+and it sends a draft only after you approve it.
+
 ## Set up
 
 You need [uv](https://docs.astral.sh/uv/), Docker and Git.
