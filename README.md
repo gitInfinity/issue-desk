@@ -1,5 +1,7 @@
 # Issue Desk
 
+![An issue in Issue Desk: the drafted label waiting for approval, next to the agent's reasoning and the issue](docs/screenshot.png)
+
 An agent that does the groundwork on new GitHub issues. It decides whether an issue is a bug, feature,
 question or duplicate, looks through the code and recent commits, and drafts labels, a reply and a fix
 plan. A person approves or rejects each draft. Nothing on GitHub changes without that approval, and the
