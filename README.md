@@ -1,6 +1,6 @@
 # Issue Desk
 
-![An issue in Issue Desk: the drafted label waiting for approval, next to the agent's reasoning and the issue](docs/screenshot.png)
+![The desk in Issue Desk: a box for a GitHub issue link and a button to triage it](docs/screenshot.png)
 
 An agent that does the groundwork on new GitHub issues. It decides whether an issue is a bug, feature,
 question or duplicate, looks through the code and recent commits, and drafts labels, a reply and a fix
