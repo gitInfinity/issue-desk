@@ -105,13 +105,14 @@ def move(
     old_status = run.status
     if new_status not in ALLOWED_MOVES[old_status]:
         raise InvalidTransition(f"run {run.id} cannot go from {old_status} to {new_status}")
-    result = session.execute(
+    moved_id = session.scalar(
         update(TriageRun)
         .where(TriageRun.id == run.id, TriageRun.status == old_status)
         .values(status=new_status, **changes)
+        .returning(TriageRun.id)
         .execution_options(synchronize_session=False)
     )
-    if result.rowcount != 1:  # Someone else moved it first.
+    if moved_id is None:  # Someone else moved it first.
         raise InvalidTransition(f"run {run.id} is no longer {old_status}")
     # Same transaction as the change: neither can be saved without the other.
     session.add(

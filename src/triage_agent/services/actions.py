@@ -191,13 +191,14 @@ def move_action(
     old_status = action.status
     if new_status not in ALLOWED_MOVES[old_status]:
         raise InvalidTransition(f"action {action.id} is {old_status}, so it cannot be {new_status}")
-    result = session.execute(
+    moved_id = session.scalar(
         update(ProposedAction)
         .where(ProposedAction.id == action.id, ProposedAction.status == old_status)
         .values(status=new_status, **changes)
+        .returning(ProposedAction.id)
         .execution_options(synchronize_session=False)
     )
-    if result.rowcount != 1:  # Someone else decided first.
+    if moved_id is None:  # Someone else decided first.
         raise InvalidTransition(f"action {action.id} is no longer {old_status}")
     session.add(
         AuditEvent(
